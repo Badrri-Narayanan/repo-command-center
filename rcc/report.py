@@ -1,6 +1,7 @@
 """Plain-text tables for the headless commands. ASCII only, so redirected output works on any console encoding."""
 from __future__ import annotations
 
+import datetime
 from typing import Dict, Optional, Sequence, Tuple
 
 from .operations import ERROR, OK, SKIPPED, OpResult
@@ -65,4 +66,28 @@ def op_report(label: str, outcomes: Sequence[Tuple[str, OpResult]]) -> str:
             lines.append(f"\n{name}:\n" + "\n".join(f"  {line}" for line in result.output.splitlines()))
     counts = tally([r for _, r in outcomes])
     lines.append(f"\n{label}: {counts[OK]} ok, {counts[SKIPPED]} skipped, {counts[ERROR]} failed")
+    return "\n".join(lines)
+
+
+def digest_report(since: str, rows: Sequence[Tuple[str, dict]], now: float) -> str:
+    """Your commits grouped by repo, newest first, then the repos with nothing to report."""
+    weekday = datetime.date.fromisoformat(since).strftime("%a")
+    lines = [f"Your commits since {weekday} {since}"]
+    quiet, unset, failed = [], [], []
+    for name, digest in rows:
+        if "error" in digest:
+            failed.append(f"{name} ({digest['error'].splitlines()[0]})")
+        elif not digest.get("me"):
+            unset.append(name)
+        elif not digest["commits"]:
+            quiet.append(name)
+        else:
+            more = "+" if digest.get("more") else ""
+            lines.append(f"\n{name} ({len(digest['commits'])}{more})")
+            lines.extend(f"  {c['short']}  {c['subject']}  [{c['branch']}]  {time_ago(c['ts'], now)}" for c in digest["commits"])
+    total = sum(len(d["commits"]) for _, d in rows)
+    lines.append(f"\n{total} commit(s) in {len(rows) - len(quiet) - len(unset) - len(failed)} repo(s).")
+    for label, names in (("Nothing in", quiet), ("No git user.email set in", unset), ("Could not read", failed)):
+        if names:
+            lines.append(f"{label}: {', '.join(names)}")
     return "\n".join(lines)

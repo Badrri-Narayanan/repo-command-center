@@ -80,6 +80,7 @@ python3 server.py COMMAND [FOLDER] [--depth N] [filters] [--json] [--jobs N]
 | `sync` | Morning sync: fetch → switch to the default branch → `pull --ff-only`. A repo with uncommitted changes stays on its branch and gets its default branch updated in place |
 | `switch-default` | Switch to each repo's default branch |
 | `update-default` | Fetch, then fast-forward each repo's default branch without switching to it |
+| `digest` | Your own commits in every repo since the last workday, for a standup (see [Standup digest](#standup-digest)). `--since YYYY-MM-DD` picks another date |
 
 Filters are the dashboard's chips: `--behind`, `--ahead`, `--dirty`, `--off-default`, `--has-stash`, `--stale`,
 `--errors`, plus `--name GLOB` (repo name) and `--search TEXT` (repo or current branch contains it). Given
@@ -90,6 +91,7 @@ rcc status ~/code --dirty                 # what have I left uncommitted?
 rcc pull ~/code --behind                  # fast-forward only what's stale
 rcc status ~/code --search OFF-1234       # every repo with a branch for this ticket
 rcc fetch ~/code --json | jq '.summary'   # for scripts
+rcc digest ~/code                         # what did I do since Friday / yesterday?
 ```
 
 The safety rules are the dashboard's: pulls are fast-forward only, repos with uncommitted changes are skipped
@@ -194,6 +196,20 @@ Badges are shortcuts: `↓` opens incoming commits, `↑` unpushed ones, `±`/`?
 In the inspector, `j`/`k` (or arrows) move through the list and `1`–`4` switch tabs. Apart from stash
 Apply/Drop, nothing in the inspector changes the repo.
 
+### Standup digest
+
+**📝 Standup** (or the `d` key) answers "what did I do, and what changed?" across every repo:
+
+- **Your commits since** the last workday (Friday on a Monday, otherwise yesterday; pick any date). Commits on
+  any local or remote branch whose author email is your `git config user.email` in that repo, merges left
+  out, grouped by repo with a branch each is on. Uses the commit date, so work you rebased or amended counts
+  as when you did that. Repos with nothing, or with no `user.email` set, are listed under the groups.
+- **Pulled in this session**: the commits that Pull, Morning sync or Update default brought into each repo
+  since the page was opened, with their authors. Several pulls of the same branch add up.
+- **Copy as text** puts a plain-text version on the clipboard, ready for a chat or a standup note.
+
+`rcc digest ~/code` prints the first part in the terminal (`--json` for scripts).
+
 ### Tickets view
 
 **🎫 Tickets** (or the `t` key) swaps the tiles for a table of every ticket key found in branch names across
@@ -260,6 +276,7 @@ They combine with search (which also matches branch names) and **All visible**:
 | `Esc` | Close popup → leave search → clear selection |
 | `r` | Refresh status (local only, no network) |
 | `t` | Tickets view on / off |
+| `d` | Standup digest |
 | `?` | Open the in-app guide |
 | `j` / `k`, `/`, `1`–`4` | In the inspector: next / previous item, search, switch tab |
 
@@ -328,7 +345,7 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | Python (`rcc/`) | Responsibility |
 |---|---|
 | `gitcmd.py` | `Git` runs git non-interactively → `GitResult` |
-| `explorer.py` | `Explorer`: read-only log, commit, changes, diff, file, stashes, tags (input-validated, size-capped) |
+| `explorer.py` | `Explorer`: read-only log, commit, changes, diff, file, stashes, tags, your commits since a date (input-validated, size-capped) |
 | `repository.py` | `Repository` (one repo's queries), `RepoStatus`, `PorcelainParser`, `Commit`, `web_url()` |
 | `workspace.py` | `Workspace`: the managed folder, repo discovery (depth, skips), changing folder |
 | `operations.py` | `Operations`: fetch, pull, switch, checkout, sync, update default in place, stash, prune, open → `OpResult` |
@@ -353,8 +370,9 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `prune-view.js` | Pure HTML for the prune preview, and grouping the ticked branches by repo | ✓ |
 | `tickets.js` | Ticket keys from branch names, grouping across repos, which branch to switch to | ✓ |
 | `tickets-view.js` | Pure HTML for the Tickets view | ✓ |
+| `digest.js` | Standup digest: last workday, combining pulls, the dialog's HTML and the copied text | ✓ |
 | `util.js` | Escaping, time-ago, concurrency pool, `Prefs` (localStorage) | ✓ |
-| `dashboard.js`, `inspector.js`, `prune.js`, `ticket-board.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
+| `dashboard.js`, `inspector.js`, `prune.js`, `ticket-board.js`, `digest-dialog.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
 
 ## Security
 
@@ -435,6 +453,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |
 | CLI | Port fallback, `--no-browser`, bad folder, git missing; headless status and operations against real repos, filters, JSON, exit codes |
+| Digest | Your commits since midnight of a date on local and remote branches, not others', not merges or stash entries; dates and commit ranges validated; pull, sync and update default report the commits they brought in; `rcc digest` text, JSON, last workday, unreadable repos |
 
 ### JavaScript
 

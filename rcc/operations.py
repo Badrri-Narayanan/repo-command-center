@@ -106,9 +106,13 @@ class Operations:
             return OpResult.skipped(blocker)
         before = repo.run("rev-parse", "HEAD").out
         result = repo.run("pull", "--ff-only")
-        if result.ok and repo.run("rev-parse", "HEAD").out == before:  # git's wording is localized; HEAD is not
+        after = repo.run("rev-parse", "HEAD").out if result.ok else before
+        if result.ok and after == before:  # git's wording is localized; HEAD is not
             return OpResult.ok("already up to date", result.out)
-        return OpResult.from_git(result, f"pulled {status.branch}")
+        pulled = OpResult.from_git(result, f"pulled {status.branch}")
+        if pulled.succeeded:
+            pulled.data = {"landed": {"between": f"{before}..{after}", "branch": status.branch}}
+        return pulled
 
     @staticmethod
     def _pull_blocker(status: RepoStatus) -> Optional[str]:
@@ -162,7 +166,7 @@ class Operations:
             return blocked
         where = "detached HEAD" if status.detached else status.branch
         reason = blocked.message[len("skipped: "):] if blocked.message.startswith("skipped: ") else blocked.message
-        return OpResult(updated.result, f"{updated.message}; stayed on {where} ({reason})", updated.output)
+        return OpResult(updated.result, f"{updated.message}; stayed on {where} ({reason})", updated.output, updated.data)
 
     def update_default(self, repo: Repository, body: Optional[dict] = None) -> OpResult:
         """Bring the default branch up to date without leaving the current branch."""
@@ -187,13 +191,17 @@ class Operations:
             return OpResult.ok(f"{branch} already up to date")
         if not repo.run("merge-base", "--is-ancestor", local, remote).ok:
             return OpResult.error(f"{branch} has diverged from {REMOTE}/{branch}")
-        return OpResult.from_git(repo.fast_forward_branch(branch), f"{branch} updated: {behind} new commit(s)")
+        before, after = (repo.run("rev-parse", ref).out for ref in (local, remote))
+        updated = OpResult.from_git(repo.fast_forward_branch(branch), f"{branch} updated: {behind} new commit(s)")
+        if updated.succeeded:
+            updated.data = {"landed": {"between": f"{before}..{after}", "branch": branch}}
+        return updated
 
     @staticmethod
     def _combine(steps: List[OpResult]) -> OpResult:
-        """The last step's result and message, with every step's output."""
+        """The last step's result, message and data, with every step's output."""
         output = "\n".join(s.output for s in steps if s.output)
-        return OpResult(steps[-1].result, steps[-1].message, output)
+        return OpResult(steps[-1].result, steps[-1].message, output, steps[-1].data)
 
     def stash(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         if not repo.status().has_changes:

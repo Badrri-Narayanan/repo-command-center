@@ -184,6 +184,20 @@ class TestHttpApi(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/file?repo=svc&path=../../etc/passwd")[0], 404)
         self.assertEqual(self.call("GET", "/api/diff?repo=svc&path=README.md")[0], 404)
         self.assertEqual(self.call("GET", "/api/log?repo=../x")[0], 404)
+        self.assertEqual(self.call("GET", "/api/log?repo=svc&range=between&between=HEAD..HEAD")[0], 400)
+        self.assertEqual(self.call("GET", "/api/digest?repo=svc&since=yesterday")[0], 400)
+
+    def test_digest_and_log_between(self):
+        path = self.fx.root / "svc"
+        head = git(path, "rev-parse", "HEAD")
+        status, data = self.call("GET", "/api/log?repo=svc&range=between&between=" + f"{head}..{head}")
+        self.assertEqual((status, data["commits"]), (200, []))
+        git(path, "config", "user.email", "test@example.com")
+        try:
+            status, data = self.call("GET", "/api/digest?repo=svc&since=2000-01-01")
+            self.assertEqual((status, data["me"], data["commits"][-1]["subject"]), (200, "test@example.com", "initial"))
+        finally:
+            git(path, "config", "--unset", "user.email")
 
     def test_unknown_routes_and_repos(self):
         self.assertEqual(self.call("GET", "/api/nope")[0], 404)
