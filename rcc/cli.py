@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import shutil
@@ -12,12 +13,14 @@ import webbrowser
 from pathlib import Path
 from typing import Callable, List, Optional, TextIO
 
-from .bulk import BulkRunner
+from .bulk import BulkRunner, describe
+from .explorer import Explorer
 from .commands import CommandRegistry
 from .filters import RepoFilter
 from .openers import OpenerRegistry
 from .operations import ERROR, Operations
-from .report import op_report, status_table, tally
+from .report import digest_report, op_report, status_table, tally
+from .repository import Repository
 from .tickets import TicketSettings
 from .web import App, NoFreePortError, make_server
 from .workspace import Workspace
@@ -35,7 +38,7 @@ OP_COMMANDS = {
     "switch-default": ("switch_default", "switch to each repo's default branch"),
     "update-default": ("update_default", "fast-forward each repo's default branch without switching to it"),
 }
-COMMANDS = ("serve", "status", *OP_COMMANDS)
+COMMANDS = ("serve", "status", "digest", *OP_COMMANDS)
 FILTER_FLAGS = (
     ("--behind", "behind", "behind their upstream"),
     ("--ahead", "ahead", "with unpushed commits"),
@@ -71,6 +74,19 @@ def _add_selection_args(parser: argparse.ArgumentParser):
     parser.set_defaults(filters=[])
 
 
+def iso_date(text: str) -> str:
+    try:
+        return datetime.date.fromisoformat(text).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError("use YYYY-MM-DD") from None
+
+
+def last_workday(today: datetime.date) -> datetime.date:
+    """Friday on a Monday or weekend, otherwise yesterday: what a standup looks back to."""
+    days_back = {0: 3, 6: 2, 5: 1}.get(today.weekday(), 1)
+    return today - datetime.timedelta(days=days_back)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="rcc", description="Repo Command Center - manage all git repos in a folder",
@@ -83,6 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
     status = commands.add_parser("status", help="print the status of every repo")
     _add_folder_args(status)
     _add_selection_args(status)
+    digest = commands.add_parser("digest", help="your own commits in every repo since the last workday, for a standup")
+    _add_folder_args(digest)
+    _add_selection_args(digest)
+    digest.add_argument("--since", type=iso_date, metavar="YYYY-MM-DD",
+                        help="start date (default: the last workday, i.e. Friday on a Monday)")
     for name, (_op, help_text) in OP_COMMANDS.items():
         command = commands.add_parser(name, help=help_text)
         _add_folder_args(command)
@@ -153,6 +174,8 @@ def run_headless(args: argparse.Namespace, workspace: Workspace, out: TextIO, cl
     """Exit code 0 when every repo was ok or skipped, 1 when any failed."""
     selector = RepoFilter(args.filters, args.name, args.search)
     repos = [repo for repo in workspace.discover().values() if selector.matches_name(repo.name)]
+    if args.command == "digest":
+        return run_digest(args, workspace, _matching(repos, selector, clock), out, clock)
     if args.command == "status":
         statuses = [s for s in BulkRunner(STATUS_JOBS).statuses(repos) if selector.matches(s, clock())]
         if args.json:
@@ -160,9 +183,7 @@ def run_headless(args: argparse.Namespace, workspace: Workspace, out: TextIO, cl
         else:
             out.write((status_table(statuses, clock()) if statuses else _nothing_matched(workspace)) + "\n")
         return 1 if any(s.error for s in statuses) else 0
-    if selector.needs_status:
-        matching = {s.name for s in BulkRunner(STATUS_JOBS).statuses(repos) if selector.matches(s, clock())}
-        repos = [repo for repo in repos if repo.name in matching]
+    repos = _matching(repos, selector, clock)
     results = BulkRunner(args.jobs).run(Operations(), OP_COMMANDS[args.command][0], repos, {})
     outcomes = [(repo.name, result) for repo, result in zip(repos, results)]
     if args.json:
@@ -171,6 +192,28 @@ def run_headless(args: argparse.Namespace, workspace: Workspace, out: TextIO, cl
     else:
         out.write((op_report(args.command, outcomes) if outcomes else _nothing_matched(workspace)) + "\n")
     return 1 if tally(results)[ERROR] else 0
+
+
+def _matching(repos: List[Repository], selector: RepoFilter, clock: Callable[[], float]) -> List[Repository]:
+    if not selector.needs_status:
+        return repos
+    matching = {s.name for s in BulkRunner(STATUS_JOBS).statuses(repos) if selector.matches(s, clock())}
+    return [repo for repo in repos if repo.name in matching]
+
+
+def run_digest(args: argparse.Namespace, workspace: Workspace, repos: List[Repository], out: TextIO,
+               clock: Callable[[], float]) -> int:
+    """Exit code 1 when any repo could not be read."""
+    since = args.since or last_workday(datetime.date.fromtimestamp(clock())).isoformat()
+    digests = BulkRunner(STATUS_JOBS).map(repos, lambda repo: Explorer(repo).digest(since),
+                                          lambda repo, e: {"error": describe(e), "commits": []})
+    rows = [(repo.name, digest) for repo, digest in zip(repos, digests)]
+    if args.json:
+        _write_json(out, {"root": str(workspace.root), "since": since,
+                          "repos": [{"repo": name, **digest} for name, digest in rows]})
+    else:
+        out.write((digest_report(since, rows, clock()) if rows else _nothing_matched(workspace)) + "\n")
+    return 1 if any("error" in digest for _, digest in rows) else 0
 
 
 def _nothing_matched(workspace: Workspace) -> str:

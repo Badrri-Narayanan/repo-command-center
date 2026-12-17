@@ -302,6 +302,32 @@ class SmokeTest(unittest.TestCase):
         expect(self.page.locator(".tile.selected")).to_have_count(2)
         expect(self.page.locator('.chip.on[data-filter="selected"]')).to_be_visible()
 
+    def test_standup_digest_shows_my_commits_and_what_a_pull_brought_in(self):
+        alpha = self.fx.root / "alpha"
+        git(alpha, "config", "user.email", "test@example.com")
+        git(alpha, "switch", "-q", "-c", "feat/mine")
+        self.fx.commit(alpha, "my morning work")
+        git(alpha, "switch", "-q", "main")
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        self.open()
+        self.tile("alpha").locator('[data-op="pull"]').click()
+        expect(self.tile("alpha").locator(".result.ok")).to_contain_text("pulled main")
+        self.page.keyboard.press("d")
+
+        dialog = self.page.locator("#digest")
+        expect(dialog).to_be_visible()
+        expect(dialog.locator(".dsection").first).to_contain_text("my morning work")
+        expect(dialog.locator(".dsection").first).to_contain_text("No git user.email set in: beta")
+        pulled = dialog.locator(".dsection").nth(1)
+        expect(pulled).to_contain_text("alpha ⎇ main · 2 commit(s)")
+        expect(pulled.locator(".drow")).to_have_count(2)
+
+        dialog.locator("#digestCopy").click()
+        expect(dialog.locator("#digestCopy")).to_have_text("Copied ✓")
+        text = self.page.evaluate("navigator.clipboard.readText()")
+        self.assertIn("alpha\n- my morning work (feat/mine)", text)
+        self.assertIn("Pulled in:\nalpha (main): 2 commit(s)", text)
+
 
 if __name__ == "__main__":
     unittest.main()

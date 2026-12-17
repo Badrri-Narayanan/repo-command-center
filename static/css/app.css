@@ -251,3 +251,10 @@ table.tickets tr:last-child td { border-bottom: 0; }
 .tactions .btn, .tactions .icon { margin-left: 4px; }
 .tnote { color: var(--muted); margin: 0 0 8px; }
 .tnote.error { color: var(--red); }
+.digest input[type=date] { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 7px; padding: 4px 8px; }
+.dsection h3 { font-size: 14px; margin: 16px 0 6px; }
+.dsection h3 small, .dgroup h4 small { color: var(--muted); font-weight: normal; margin-left: 6px; }
+.dgroup h4 { font-size: 13px; margin: 10px 0 4px; }
+.drow { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--border); }
+.dsubject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dauthor, .dage { color: var(--muted); font-size: 12px; white-space: nowrap; }
