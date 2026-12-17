@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import shutil
@@ -14,6 +15,8 @@ from typing import Callable, List, Optional, TextIO
 
 from .bulk import BulkRunner
 from .filters import RepoFilter
+from .mcp import McpServer
+from .mcp_tools import RepoTools
 from .openers import OpenerRegistry
 from .operations import ERROR, Operations
 from .report import op_report, status_table, tally
@@ -33,7 +36,7 @@ OP_COMMANDS = {
     "switch-default": ("switch_default", "switch to each repo's default branch"),
     "update-default": ("update_default", "fast-forward each repo's default branch without switching to it"),
 }
-COMMANDS = ("serve", "status", *OP_COMMANDS)
+COMMANDS = ("serve", "status", *OP_COMMANDS, "mcp")
 FILTER_FLAGS = (
     ("--behind", "behind", "behind their upstream"),
     ("--ahead", "ahead", "with unpushed commits"),
@@ -86,6 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
         _add_folder_args(command)
         _add_selection_args(command)
         command.add_argument("--jobs", type=positive_int, default=OP_JOBS, help=f"repos at a time (default {OP_JOBS})")
+    mcp = commands.add_parser("mcp", help="serve the repos to an AI agent over MCP (stdio), read-only by default")
+    _add_folder_args(mcp)
+    mcp.add_argument("--allow-write", action="store_true", help="also offer the fetch, pull, sync and switch tools")
     return parser
 
 
@@ -173,12 +179,29 @@ def _write_json(out: TextIO, payload: dict):
     out.write(json.dumps(payload, indent=2) + "\n")
 
 
+def serve_mcp(args: argparse.Namespace, workspace: Workspace, stdin: Optional[TextIO], out: TextIO, err: TextIO) -> int:
+    """stdout belongs to the protocol, so the banner goes to stderr. Both directions are UTF-8 whatever the locale."""
+    for stream in (out, err):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", newline="\n")
+    lines = stdin if stdin is not None else io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="replace")
+    tools = RepoTools(workspace, allow_write=args.allow_write)
+    mode = "read-write" if args.allow_write else "read-only"
+    err.write(f"rcc mcp: {workspace.root} ({len(workspace.discover())} repos, depth {workspace.depth}), {mode}\n")
+    err.flush()
+    McpServer(tools).serve(lines, out, err)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None, server_factory=make_server, open_browser=webbrowser.open,
-         out: Optional[TextIO] = None, clock: Callable[[], float] = time.time) -> int:
+         out: Optional[TextIO] = None, clock: Callable[[], float] = time.time,
+         stdin: Optional[TextIO] = None, err: Optional[TextIO] = None) -> int:
     args = parse_args(argv)
     root = resolve_root(args)
     if args.command == "serve":
         return serve_dashboard(args, root, server_factory, open_browser)
+    if args.command == "mcp":
+        return serve_mcp(args, Workspace(root, args.depth, exclude=APP_DIR), stdin, out or sys.stdout, err or sys.stderr)
     if out is None:
         out = sys.stdout
         if hasattr(out, "reconfigure"):  # a branch name the console encoding can't show must not crash the run
