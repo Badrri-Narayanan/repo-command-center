@@ -262,34 +262,45 @@ class TestStashes(ExplorerCase):
 
 
 class TestPatchesApply(ExplorerCase):
-    """Copy diff hands the patch to `git apply`, so it must survive byte for byte (a blank last context line included)."""
+    """Copy diff hands the patch to `git apply`, so it must survive byte for byte (a blank last context line included).
+
+    Files and the patch are written as bytes: text mode would turn LF into CRLF on Windows."""
 
     def setUp(self):
         super().setUp()
-        self.fx.commit(self.path, "add f", "f.txt", "a\nb\n\n")
+        self.write("f.txt", "a\nb\n\n")
+        self.commit_all("add f")
+
+    def write(self, name, content):
+        (self.path / name).write_bytes(content.encode())
+
+    def commit_all(self, message):
+        git(self.path, "add", "-A")
+        git(self.path, "commit", "-q", "-m", message)
 
     def assert_applies(self, patch):
         self.assertTrue(patch.endswith("\n"))
-        done = subprocess.run(["git", "-C", str(self.path), "apply", "--check", "-"], input=patch,
-                              capture_output=True, text=True)
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        done = subprocess.run(["git", "-C", str(self.path), "apply", "--check", "-"], input=patch.encode(),
+                              capture_output=True)
+        self.assertEqual((done.returncode, done.stderr.decode()), (0, ""))
 
     def test_commit_patch_applies_to_its_parent(self):
-        self.fx.commit(self.path, "change f", "f.txt", "a\nB\n\n")
+        self.write("f.txt", "a\nB\n\n")
+        self.commit_all("change f")
         patch = self.ex.commit("HEAD")["patch"]
         self.assertTrue(patch.endswith("\n \n"))  # the blank context line is still there
         git(self.path, "checkout", "-q", "--detach", "HEAD~1")
         self.assert_applies(patch)
 
     def test_working_tree_patch_applies_after_discarding_the_change(self):
-        (self.path / "f.txt").write_text("a\nB\n\n")
+        self.write("f.txt", "a\nB\n\n")
         patch = self.ex.diff("f.txt")["patch"]
         git(self.path, "checkout", "--", "f.txt")
         self.assert_applies(patch)
 
     def test_stash_patch_with_untracked_files_applies_to_a_clean_tree(self):
-        (self.path / "f.txt").write_text("a\nB\n\n")
-        (self.path / "new.txt").write_text("fresh\n")
+        self.write("f.txt", "a\nB\n\n")
+        self.write("new.txt", "fresh\n")
         git(self.path, "stash", "push", "-q", "--include-untracked")
         patch = self.ex.stash(0)["patch"]
         self.assertEqual(patch.count("diff --git"), 2)
