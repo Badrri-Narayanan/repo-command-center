@@ -261,7 +261,7 @@ tests/test_*.py        Python tests (unittest + real temporary git repos)
 tests/js/*.test.js     JavaScript tests (node:test)
 .github/workflows/     CI: lint + type-check, Python on Linux/macOS/Windows × 3.9/3.15, JS on Node 22
 package.json           Only declares ES modules and test scripts. No dependencies
-pyproject.toml         Settings for ruff and mypy only (no build, no dependencies)
+ruff.toml, mypy.ini    Lint and type-check settings (development only)
 docs/                  README assets
 ```
 
