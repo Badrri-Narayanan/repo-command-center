@@ -12,7 +12,7 @@ from .explorer import Explorer
 from .gitcmd import GitResult
 from .openers import Opener, OpenerRegistry
 from .policy import SwitchPolicy
-from .repository import RepoStatus, Repository
+from .repository import Repository, RepoStatus
 
 OK, SKIPPED, ERROR = "ok", "skipped", "error"
 OPEN_PREFIX = "open_"
@@ -92,10 +92,10 @@ class Operations:
             return self.openers.get(name[len(OPEN_PREFIX):])
         return None
 
-    def fetch(self, repo: Repository, _body: dict = None) -> OpResult:
+    def fetch(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         return OpResult.from_git(repo.run("fetch", "--all", "--prune"), "fetched")
 
-    def pull(self, repo: Repository, _body: dict = None) -> OpResult:
+    def pull(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         status = repo.status()
         blocker = self._pull_blocker(status)
         if blocker:
@@ -114,7 +114,7 @@ class Operations:
             return f"skipped: '{status.branch}' has no upstream"
         return None
 
-    def switch_default(self, repo: Repository, _body: dict = None) -> OpResult:
+    def switch_default(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         return self.switch(repo, repo.default_branch())
 
     def switch(self, repo: Repository, target: str) -> OpResult:
@@ -139,7 +139,7 @@ class Operations:
         branch = str(body.get("branch", "")).strip()
         return branch[len("origin/"):] if branch.startswith("origin/") else branch
 
-    def sync(self, repo: Repository, body: dict = None) -> OpResult:
+    def sync(self, repo: Repository, body: Optional[dict] = None) -> OpResult:
         """Morning sync: fetch, switch to the default branch, fast-forward pull. Stops at the first non-ok step."""
         steps: List[OpResult] = []
         for step in (self.fetch, self.switch_default, self.pull):
@@ -149,13 +149,13 @@ class Operations:
         output = "\n".join(s.output for s in steps if s.output)
         return OpResult(steps[-1].result, steps[-1].message, output)
 
-    def stash(self, repo: Repository, _body: dict = None) -> OpResult:
+    def stash(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         if not repo.status().has_changes:
             return OpResult.skipped("nothing to stash")
         message = f"rcc {self._clock()}"
         return OpResult.from_git(repo.run("stash", "push", "--include-untracked", "-m", message), "stashed")
 
-    def stash_pop(self, repo: Repository, _body: dict = None) -> OpResult:
+    def stash_pop(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         if not repo.stash_count():
             return OpResult.skipped("no stash entries")
         return OpResult.from_git(repo.run("stash", "pop"), "stash popped")
@@ -169,7 +169,7 @@ class Operations:
         ref = Explorer(repo).stash_ref(body.get("index"))
         return OpResult.from_git(repo.run("stash", "drop", ref), f"dropped {ref}")
 
-    def prune_merged(self, repo: Repository, _body: dict = None) -> OpResult:
+    def prune_merged(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         default = repo.default_branch()
         merged = repo.run("branch", "--merged", default, "--format=%(refname:short)")
         if not merged.ok:
@@ -186,11 +186,12 @@ class Operations:
         deleted = [name for name, r in results.items() if r.ok]
         failed = [name for name, r in results.items() if not r.ok]
         log = "\n".join(r.out or r.err for r in results.values())
-        if not failed:
-            return OpResult.ok(f"pruned {len(deleted)}: {', '.join(deleted)}", log)
-        if not deleted:
+        if failed and not deleted:
             return OpResult.error(results[failed[0]].error_line, log)
-        return OpResult.ok(f"pruned {len(deleted)}: {', '.join(deleted)}; could not delete {len(failed)}: {', '.join(failed)}", log)
+        message = f"pruned {len(deleted)}: {', '.join(deleted)}"
+        if failed:
+            message += f"; could not delete {len(failed)}: {', '.join(failed)}"
+        return OpResult.ok(message, log)
 
     def open(self, repo: Repository, opener: Opener) -> OpResult:
         self._launch(opener.command_for(repo.path), repo.path)

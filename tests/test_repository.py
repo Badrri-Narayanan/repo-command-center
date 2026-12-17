@@ -6,7 +6,6 @@ from helpers import GitTestCase, git
 from rcc.gitcmd import Git
 from rcc.repository import Commit, PorcelainParser, Repository, RepoStatus, web_url
 
-
 ALIASES = {"github-personal": "github.com", "bb": "bitbucket.corp.com"}
 
 

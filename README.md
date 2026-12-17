@@ -262,8 +262,9 @@ static/css/app.css     Styles (light + dark theme via prefers-color-scheme)
 static/js/             ES modules: model, runner, api, view, forge, util + DOM wiring
 tests/test_*.py        Python tests (unittest + real temporary git repos)
 tests/js/*.test.js     JavaScript tests (node:test)
-.github/workflows/     CI: Python on Linux/macOS/Windows × 3.9/3.13, JS on Node 22
+.github/workflows/     CI: lint + type-check, Python on Linux/macOS/Windows × 3.9/3.15, JS on Node 22
 package.json           Only declares ES modules and test scripts. No dependencies
+ruff.toml, mypy.ini    Lint and type-check settings (development only)
 docs/                  README assets
 ```
 
@@ -318,4 +319,9 @@ browser.
 ## Contributing
 
 Issues and PRs are welcome. Keep the zero-dependency rule: standard-library Python and vanilla JS only.
-Run both test suites before opening a PR. CI runs them on every push and pull request.
+Run both test suites and the checks below before opening a PR. CI runs all of them on every push and pull request.
+
+```bash
+uvx ruff check                      # lint (or: pip install ruff && ruff check)
+uvx mypy                            # type-check rcc/ (or: pip install mypy && mypy)
+```

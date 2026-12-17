@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .repository import RepoStatus, Repository
+from .repository import Repository, RepoStatus
 
 
 @dataclass(frozen=True)
