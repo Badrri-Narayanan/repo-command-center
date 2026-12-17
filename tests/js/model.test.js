@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { attentionScore, FILTERS, isDirty, isLoaded, isOffDefault, RepoStore } from "../../static/js/model.js";
-import { Prefs } from "../../static/js/util.js";
+import { attentionScore, FILTERS, isDirty, isLoaded, isOffDefault, RepoStore } from "../../rcc/ui/static/js/model.js";
+import { Prefs } from "../../rcc/ui/static/js/util.js";
 import { makePrefs, makeStore, NOW_MS, NOW_S, repo } from "./fakes.js";
 
 const names = list => list.map(s => s.name);

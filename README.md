@@ -28,6 +28,19 @@ and act on all of them with one click, with per-repo results, so nothing fails s
 
 ## Quick start
 
+**One file:** download `rcc.pyz` from the
+[latest release](https://github.com/Badrri-Narayanan/repo-command-center/releases/latest). It's the whole app,
+and it needs only Python 3.9+ and git:
+
+```bash
+cd ~/code                                         # any folder that contains git repos
+python3 ~/Downloads/rcc.pyz                       # opens http://127.0.0.1:8765
+```
+
+Every command in this README works the same way with `python3 rcc.pyz` in place of `python3 server.py`.
+
+**From a clone,** to follow changes or work on it:
+
 ```bash
 git clone git@github.com:Badrri-Narayanan/repo-command-center.git ~/tools/repo-command-center
 
@@ -346,7 +359,7 @@ instead, subclass it (the docstring has a ready-made `AutoStashPolicy`) and pass
 
 ```
 ┌──────────────── browser ────────────────┐        ┌───────────── rcc/ ────────────────┐
-│ static/js (ES modules, no CDN)          │  HTTP  │ ThreadingHTTPServer on 127.0.0.1  │
+│ rcc/ui/static/js (ES modules, no CDN)   │  HTTP  │ ThreadingHTTPServer on 127.0.0.1  │
 │ • one status request per repo (×10)     │ ─────▶ │ • GET  /api/repos, /api/status,   │
 │ • one op request per repo (×6) so each  │ ◀───── │        /api/branches, read-only   │
 │   tile gets its own spinner + result    │  JSON  │        /api/log, authors, commit, │
@@ -385,7 +398,7 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `filters.py` | `RepoFilter`: the dashboard's filter chips, name globs and search, for headless commands |
 | `report.py` | Plain-text tables and summaries for headless output |
 
-| JavaScript (`static/js/`) | Responsibility | Unit tested |
+| JavaScript (`rcc/ui/static/js/`) | Responsibility | Unit tested |
 |---|---|---|
 | `model.js` | `RepoStore` (all UI state), filters, attention score, sorting | ✓ |
 | `runner.js` | `OperationRunner`: loads statuses, runs ops with limited concurrency, tallies | ✓ |
@@ -433,15 +446,17 @@ The server executes git commands, so it's locked down:
 ## Project layout
 
 ```
-server.py              Launcher (python3 server.py ...)
+server.py              Launcher (python3 server.py ..., same as python3 -m rcc ...)
 rcc/                   Python package: the server (see "Code structure")
-index.html             Page markup and the in-app guide
-static/css/app.css     Styles (light + dark theme via prefers-color-scheme)
-static/js/             ES modules: model, runner, api, view, forge, util + DOM wiring
+rcc/ui/index.html      Page markup and the in-app guide
+rcc/ui/static/css/     Styles (light + dark theme via prefers-color-scheme)
+rcc/ui/static/js/      ES modules: model, runner, api, view, forge, util + DOM wiring
+scripts/build_pyz.py   Builds the single-file rcc.pyz
 tests/test_*.py        Python tests (unittest + real temporary git repos)
 tests/js/*.test.js     JavaScript tests (node:test)
 tests/e2e/             Browser smoke test (Playwright, test-only)
-.github/workflows/     CI: lint + type-check, Python on Linux/macOS/Windows × 3.9/3.15, JS on Node 22
+.github/workflows/     CI: lint + type-check, Python on Linux/macOS/Windows × 3.9/3.15, JS on Node 22;
+                       release: on a version tag, every check, then build, run and publish rcc.pyz
 package.json           Only declares ES modules and test scripts. No dependencies
 ruff.toml, mypy.ini    Lint and type-check settings (development only)
 docs/                  README assets
@@ -482,6 +497,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
 | Your commands | Config validation (bad ids, commands, labels and timeouts skipped with a warning), real processes: working folder, combined output, no input, missing program, timeout that also stops child processes, output capped to its end, run by id only over the API |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |
+| Single file | `rcc.pyz` built from the source holds only the package and the page; run from another folder it prints its version, keeps exit codes, and serves the page, its scripts and the API from inside the file; `python -m rcc` |
 | CLI | Port fallback, `--no-browser`, bad folder, git missing; headless status and operations against real repos, filters, JSON, exit codes |
 | Digest | Your commits since midnight of a date on local and remote branches, not others', not merges or stash entries; dates and commit ranges validated; pull, sync and update default report the commits they brought in; `rcc digest` text, JSON, last workday, unreadable repos |
 
@@ -526,3 +542,16 @@ Run both test suites and the checks below before opening a PR. CI runs all of th
 uvx ruff check                      # lint (or: pip install ruff && ruff check)
 uvx mypy                            # type-check rcc/ (or: pip install mypy && mypy)
 ```
+
+### Releasing
+
+1. Set the new version in `rcc/__init__.py` (`__version__`) and merge it.
+2. Tag that commit and push the tag:
+
+   ```bash
+   git tag v2.1.0 && git push origin v2.1.0
+   ```
+
+The **Release** workflow runs every CI check, refuses a tag that doesn't match `__version__`, builds `rcc.pyz`,
+runs the built file on Linux, macOS and Windows with Python 3.9 and 3.15, then publishes a GitHub Release
+with `rcc.pyz` attached and generated notes. To build it locally: `python3 scripts/build_pyz.py` (→ `dist/rcc.pyz`).

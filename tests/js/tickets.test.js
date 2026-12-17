@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 
 import {
   DEFAULT_TICKET_PATTERN, filterTickets, groupTickets, isCheckedOut, pickBranch, switchPlan, ticketKey, ticketRegex, ticketUrl,
-} from "../../static/js/tickets.js";
-import { branchBadges, repoLineHTML, ticketBoardHTML, ticketRowHTML } from "../../static/js/tickets-view.js";
+} from "../../rcc/ui/static/js/tickets.js";
+import { branchBadges, repoLineHTML, ticketBoardHTML, ticketRowHTML } from "../../rcc/ui/static/js/tickets-view.js";
 import { NOW_MS, NOW_S, repo } from "./fakes.js";
 
 const local = (name, ts, extra = {}) => ({ name, local: true, ts, sha: "abc1234", upstream: `origin/${name}`, ahead: 0, behind: 0, gone: false, ...extra });

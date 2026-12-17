@@ -13,9 +13,10 @@ import webbrowser
 from pathlib import Path
 from typing import Callable, List, Optional, TextIO
 
+from . import __version__
 from .bulk import BulkRunner, describe
-from .explorer import Explorer
 from .commands import CommandRegistry
+from .explorer import Explorer
 from .filters import RepoFilter
 from .openers import OpenerRegistry
 from .operations import ERROR, Operations
@@ -91,6 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="rcc", description="Repo Command Center - manage all git repos in a folder",
         epilog="With no command it starts the dashboard: `rcc ~/code` is the same as `rcc serve ~/code`.")
+    parser.add_argument("--version", action="version", version=f"rcc {__version__}")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
     serve = commands.add_parser("serve", help="start the dashboard in your browser (default)")
     _add_folder_args(serve)
@@ -114,7 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or (argv[0] not in COMMANDS and argv[0] not in ("-h", "--help")):
+    if not argv or (argv[0] not in COMMANDS and argv[0] not in ("-h", "--help", "--version")):
         argv = ["serve", *argv]
     return build_parser().parse_args(argv)
 
@@ -131,7 +133,7 @@ def resolve_root(args: argparse.Namespace) -> Path:
 def build_app(root: Path, depth: int) -> App:
     openers = OpenerRegistry.detect()
     workspace = Workspace(root, depth, exclude=APP_DIR)
-    return App(workspace, Operations(openers=openers, commands=CommandRegistry.load()), openers, APP_DIR,
+    return App(workspace, Operations(openers=openers, commands=CommandRegistry.load()), openers,
                tickets=TicketSettings.load())
 
 
