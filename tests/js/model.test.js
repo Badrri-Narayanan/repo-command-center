@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { attentionScore, FILTERS, isDirty, isLoaded, isOffDefault, RepoStore } from "../../static/js/model.js";
+import { Prefs } from "../../static/js/util.js";
 import { makePrefs, makeStore, NOW_MS, NOW_S, repo } from "./fakes.js";
 
 const names = list => list.map(s => s.name);
@@ -109,9 +110,82 @@ describe("RepoStore", () => {
     store.togglePin("a");
     const reopened = new RepoStore(prefs);
     assert.equal(reopened.sort, "recent");
+    reopened.applyOverview({ root: "/code", home: "", depth: 1, repos: ["a"], openers: [] });
     assert.deepEqual([...reopened.pins], ["a"]);
     store.togglePin("a");
-    assert.deepEqual(prefs.get("rcc.pins"), []);
+    assert.deepEqual(prefs.get("rcc.pinsByRoot"), { "/code": [] });
+  });
+
+  describe("pins per root folder", () => {
+    const overview = (root, repos) => ({ root, home: "", depth: 1, repos, openers: [] });
+
+    it("does not leak a pin into another folder that has a repo with the same name", () => {
+      const prefs = makePrefs();
+      const store = new RepoStore(prefs, () => NOW_MS);
+      store.applyOverview(overview("/work", ["api", "web"]));
+      store.togglePin("api");
+      store.reset();
+      store.applyOverview(overview("/play", ["api", "toy"]));
+      assert.equal(store.pins.has("api"), false);
+      store.togglePin("toy");
+      store.reset();
+      store.applyOverview(overview("/work", ["api", "web"]));
+      assert.deepEqual([...store.pins], ["api"]);
+      assert.deepEqual(prefs.get("rcc.pinsByRoot"), { "/work": ["api"], "/play": ["toy"] });
+    });
+
+    it("keeps the Pinned filter and pin ordering working for the current folder", () => {
+      const store = new RepoStore(makePrefs({ "rcc.pinsByRoot": { "/code": ["b"], "/other": ["a"] } }), () => NOW_MS);
+      store.applyOverview(overview("/code", ["a", "b"]));
+      ["a", "b"].forEach(name => store.setStatus(name, repo(name)));
+      assert.deepEqual(names(store.visible()), ["b", "a"]);
+      store.setFilter("pinned");
+      assert.deepEqual(names(store.visible()), ["b"]);
+    });
+
+    it("moves the legacy global list into the first folder loaded, only for repos that exist there", () => {
+      const prefs = makePrefs({ "rcc.pins": ["api", "gone"] });
+      const store = new RepoStore(prefs, () => NOW_MS);
+      store.applyOverview(overview("/work", ["api", "web"]));
+      assert.deepEqual([...store.pins], ["api"]);
+      assert.deepEqual(prefs.get("rcc.pinsByRoot"), { "/work": ["api"] });
+      assert.equal(prefs.get("rcc.pins", "cleared"), "cleared");
+      store.reset();
+      store.applyOverview(overview("/play", ["api"]));
+      assert.deepEqual([...store.pins], []);
+    });
+
+    it("migrates once and does not overwrite pins already saved for that folder", () => {
+      const prefs = makePrefs({ "rcc.pins": ["api"], "rcc.pinsByRoot": { "/work": ["web"] } });
+      const store = new RepoStore(prefs, () => NOW_MS);
+      store.applyOverview(overview("/work", ["api", "web"]));
+      assert.deepEqual([...store.pins], ["web"]);
+      assert.equal(prefs.get("rcc.pins", null), null);
+    });
+
+    it("keeps pins for the session when storage is blocked", () => {
+      const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+      const store = new RepoStore(new Prefs(blocked), () => NOW_MS);
+      store.applyOverview(overview("/work", ["a"]));
+      store.togglePin("a");
+      store.applyOverview(overview("/work", ["a"]));
+      assert.deepEqual([...store.pins], ["a"]);
+      store.reset();
+      store.applyOverview(overview("/play", ["a"]));
+      assert.deepEqual([...store.pins], []);
+    });
+
+    it("reloads the same folder's pins on refresh and ignores corrupt saved values", () => {
+      const store = new RepoStore(makePrefs({ "rcc.pinsByRoot": ["not", "an", "object"] }), () => NOW_MS);
+      store.applyOverview(overview("/work", ["a"]));
+      assert.deepEqual([...store.pins], []);
+      store.togglePin("a");
+      store.applyOverview(overview("/work", ["a"]));
+      assert.deepEqual([...store.pins], ["a"]);
+      const broken = new RepoStore(makePrefs({ "rcc.pinsByRoot": { "/work": "oops" } }), () => NOW_MS);
+      broken.applyOverview(overview("/work", ["a"]));
+      assert.deepEqual([...broken.pins], []);
+    });
   });
 
   it("ignores a corrupt saved sort", () => {
@@ -178,7 +252,7 @@ describe("RepoStore", () => {
     assert.equal(store.needsRefresh(1000), false);
   });
 
-  it("reset clears per-folder state but keeps pins", () => {
+  it("reset clears per-folder state, including the pins of the folder being left", () => {
     const store = makeStore([repo("a")]);
     store.togglePin("a");
     store.toggleSelected("a");
@@ -186,6 +260,6 @@ describe("RepoStore", () => {
     store.reset();
     assert.equal(store.repos.size + store.selected.size, 0);
     assert.equal(store.filter, "all");
-    assert.equal(store.pins.has("a"), true);
+    assert.equal(store.pins.size, 0);
   });
 });

@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest import mock
 
@@ -252,9 +253,48 @@ class TestStashes(ExplorerCase):
                 self.ex.stashes()
 
     def test_merge_diffs(self):
-        merged = self.ex._merge_diffs({"files": [1], "patch": "a", "truncated": False},
-                                      {"files": [2], "patch": "b", "truncated": True})
-        self.assertEqual(merged, {"files": [1, 2], "patch": "a\nb", "truncated": True})
+        merged = self.ex._merge_diffs({"files": [1], "patch": "a\n", "truncated": False},
+                                      {"files": [2], "patch": "b\n", "truncated": True})
+        self.assertEqual(merged, {"files": [1, 2], "patch": "a\nb\n", "truncated": True})
+        empty = self.ex._merge_diffs({"files": [], "patch": "", "truncated": False},
+                                     {"files": [2], "patch": "b\n", "truncated": False})
+        self.assertEqual(empty["patch"], "b\n")
+
+
+class TestPatchesApply(ExplorerCase):
+    """Copy diff hands the patch to `git apply`, so it must survive byte for byte (a blank last context line included)."""
+
+    def setUp(self):
+        super().setUp()
+        self.fx.commit(self.path, "add f", "f.txt", "a\nb\n\n")
+
+    def assert_applies(self, patch):
+        self.assertTrue(patch.endswith("\n"))
+        done = subprocess.run(["git", "-C", str(self.path), "apply", "--check", "-"], input=patch,
+                              capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+    def test_commit_patch_applies_to_its_parent(self):
+        self.fx.commit(self.path, "change f", "f.txt", "a\nB\n\n")
+        patch = self.ex.commit("HEAD")["patch"]
+        self.assertTrue(patch.endswith("\n \n"))  # the blank context line is still there
+        git(self.path, "checkout", "-q", "--detach", "HEAD~1")
+        self.assert_applies(patch)
+
+    def test_working_tree_patch_applies_after_discarding_the_change(self):
+        (self.path / "f.txt").write_text("a\nB\n\n")
+        patch = self.ex.diff("f.txt")["patch"]
+        git(self.path, "checkout", "--", "f.txt")
+        self.assert_applies(patch)
+
+    def test_stash_patch_with_untracked_files_applies_to_a_clean_tree(self):
+        (self.path / "f.txt").write_text("a\nB\n\n")
+        (self.path / "new.txt").write_text("fresh\n")
+        git(self.path, "stash", "push", "-q", "--include-untracked")
+        patch = self.ex.stash(0)["patch"]
+        self.assertEqual(patch.count("diff --git"), 2)
+        self.assertNotIn("\n\ndiff --git", patch)  # no blank line injected between the two patches
+        self.assert_applies(patch)
 
 
 class TestStashOperations(ExplorerCase):

@@ -56,6 +56,37 @@ class TestGit(unittest.TestCase):
         result = Git(runner=runner, timeout=5).run(Path("."), "fetch")
         self.assertEqual(result, GitResult(124, "", "timed out after 5s"))
 
+    def test_ssh_hostname_uses_the_hostname_line_of_ssh_g(self):
+        runner = FakeRunner(0, "user git\nhostname github.com\nport 22\n")
+        self.assertEqual(Git(runner=runner).ssh_hostname("github-personal"), "github.com")
+        self.assertEqual(runner.calls[0][0], ["ssh", "-G", "--", "github-personal"])
+        self.assertEqual(runner.calls[0][1]["timeout"], Git.SSH_TIMEOUT)
+
+    def test_ssh_hostname_is_asked_once_per_host(self):
+        runner = FakeRunner(0, "hostname github.com\n")
+        git_ = Git(runner=runner)
+        for _ in range(3):
+            git_.ssh_hostname("alias")
+        git_.ssh_hostname("other")
+        self.assertEqual(len(runner.calls), 2)
+
+    def test_ssh_hostname_is_none_when_ssh_is_missing_slow_or_unhelpful(self):
+        broken = {
+            "missing": FakeRunner(raises=FileNotFoundError("ssh")),
+            "timeout": FakeRunner(raises=subprocess.TimeoutExpired("ssh", 5)),
+            "failed": FakeRunner(255, "hostname github.com\n", "boom"),
+            "no hostname line": FakeRunner(0, "user git\nport 22\n"),
+            "empty hostname": FakeRunner(0, "hostname \n"),
+        }
+        for label, runner in broken.items():
+            with self.subTest(label):
+                self.assertIsNone(Git(runner=runner).ssh_hostname("alias"))
+
+    def test_ssh_hostname_never_passes_an_option_to_ssh(self):
+        runner = FakeRunner(0, "hostname evil\n")
+        self.assertIsNone(Git(runner=runner).ssh_hostname("-oProxyCommand=evil"))
+        self.assertEqual(runner.calls, [])
+
     def test_succeeds_against_real_git(self):
         self.assertTrue(Git().succeeds(Path("."), "--version"))
         self.assertFalse(Git().succeeds(Path("."), "no-such-command"))

@@ -100,8 +100,9 @@ class Operations:
         blocker = self._pull_blocker(status)
         if blocker:
             return OpResult.skipped(blocker)
+        before = repo.run("rev-parse", "HEAD").out
         result = repo.run("pull", "--ff-only")
-        if result.ok and "Already up to date" in result.out:
+        if result.ok and repo.run("rev-parse", "HEAD").out == before:  # git's wording is localized; HEAD is not
             return OpResult.ok("already up to date", result.out)
         return OpResult.from_git(result, f"pulled {status.branch}")
 
@@ -183,8 +184,13 @@ class Operations:
     def _delete_branches(repo: Repository, names: List[str]) -> OpResult:
         results = {name: repo.run("branch", "-d", name) for name in names}  # -d refuses unmerged work
         deleted = [name for name, r in results.items() if r.ok]
+        failed = [name for name, r in results.items() if not r.ok]
         log = "\n".join(r.out or r.err for r in results.values())
-        return OpResult.ok(f"pruned {len(deleted)}: {', '.join(deleted)}", log)
+        if not failed:
+            return OpResult.ok(f"pruned {len(deleted)}: {', '.join(deleted)}", log)
+        if not deleted:
+            return OpResult.error(results[failed[0]].error_line, log)
+        return OpResult.ok(f"pruned {len(deleted)}: {', '.join(deleted)}; could not delete {len(failed)}: {', '.join(failed)}", log)
 
     def open(self, repo: Repository, opener: Opener) -> OpResult:
         self._launch(opener.command_for(repo.path), repo.path)

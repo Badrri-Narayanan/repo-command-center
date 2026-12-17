@@ -242,8 +242,7 @@ class Explorer:
         return f"stash@{{{to_int(index, 'stash index', 0, count - 1)}}}"
 
     def _merge_diffs(self, first: dict, second: dict) -> dict:
-        patch = first["patch"] + ("\n" if first["patch"] and second["patch"] else "") + second["patch"]
-        capped = self._cap(patch)
+        capped = self._cap(first["patch"] + second["patch"])  # each patch already ends in a newline
         return {"files": first["files"] + second["files"], "patch": capped["patch"],
                 "truncated": first["truncated"] or second["truncated"] or capped["truncated"]}
 
@@ -266,7 +265,7 @@ class Explorer:
     def _diff(self, args: Tuple[str, ...]) -> dict:
         """Runs a diff-producing command twice: once for the file list, once for the patch."""
         names = self.repo.run(*self._with_flag(args, "--name-status"))
-        patch = self.repo.run(*args)
+        patch = self.repo.run(*args, raw=True)  # byte-faithful: `git apply` rejects a patch missing its last blank context line
         if not patch.ok:
             raise RuntimeError(patch.err)
         return {"files": self._parse_name_status(names.out if names.ok else ""), **self._cap(patch.out)}
