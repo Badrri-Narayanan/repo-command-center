@@ -64,6 +64,78 @@ python3 server.py [FOLDER] [--depth N] [--port PORT] [--no-browser]
 
 You can also switch folder or depth at runtime: **click the folder path in the header**. Recent folders are remembered.
 
+### Without the browser
+
+The same status and operations run headless, for scripts, cron jobs or a quick look from the terminal:
+
+```
+python3 server.py COMMAND [FOLDER] [--depth N] [filters] [--json] [--jobs N]
+```
+
+| Command | What it does |
+|---|---|
+| `status` | Prints a table of every repo: branch, behind/ahead, changes, stashes, last fetch |
+| `fetch` | `git fetch --all --prune` |
+| `pull` | `git pull --ff-only` on the current branch |
+| `sync` | Morning sync: fetch → switch to the default branch → `pull --ff-only` |
+| `switch-default` | Switch to each repo's default branch |
+
+Filters are the dashboard's chips: `--behind`, `--ahead`, `--dirty`, `--off-default`, `--has-stash`, `--stale`,
+`--errors`, plus `--name GLOB` (repo name) and `--search TEXT` (repo or current branch contains it). Given
+together, a repo must match all of them.
+
+```bash
+rcc status ~/code --dirty                 # what have I left uncommitted?
+rcc pull ~/code --behind                  # fast-forward only what's stale
+rcc status ~/code --search OFF-1234       # every repo with a branch for this ticket
+rcc fetch ~/code --json | jq '.summary'   # for scripts
+```
+
+The safety rules are the dashboard's: pulls are fast-forward only, repos with uncommitted changes are skipped
+rather than switched, and git never waits for a password. `--jobs` sets how many repos run at once (default 6).
+The exit code is `0` when every repo was ok or skipped and `1` when any failed. Failed repos print git's output.
+With no command, `server.py` starts the dashboard as before (`serve` is the explicit name).
+
+#### Scheduling a morning sync
+
+`sync` switches clean repos to their default branch. If you'd rather nobody moves your branches, schedule
+`fetch` followed by `pull --behind` instead.
+
+```bash
+# crontab -e: weekdays at 08:30
+30 8 * * 1-5  /usr/bin/python3 $HOME/tools/repo-command-center/server.py sync $HOME/code --depth 2 >> $HOME/rcc-sync.log 2>&1
+```
+
+On macOS, a LaunchAgent does the same and runs at the next wake if the Mac was asleep at 08:30. Save this as
+`~/Library/LaunchAgents/local.rcc.sync.plist`, adjust the paths, and run
+`launchctl load ~/Library/LaunchAgents/local.rcc.sync.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.rcc.sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/you/tools/repo-command-center/server.py</string>
+    <string>sync</string>
+    <string>/Users/you/code</string>
+    <string>--depth</string><string>2</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>/Users/you/Library/Logs/rcc-sync.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/rcc-sync.log</string>
+</dict>
+</plist>
+```
+
+**SSH keys:** a scheduled job may not see the SSH agent of your login session (cron jobs never do). Git runs
+with SSH `BatchMode`, so those repos fail fast with *Permission denied (publickey)* instead of hanging. Use a
+key the job can load without a prompt, for example one stored in the macOS keychain (`UseKeychain yes` and
+`AddKeysToAgent yes` in `~/.ssh/config`), and check the log after the first run.
+
 ## Features
 
 ### Every repo at a glance
@@ -211,7 +283,10 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `policy.py` | `SwitchPolicy`: what to do with uncommitted work before switching |
 | `openers.py` | `Platform` (what's installed), `Opener`, `OpenerRegistry` (+ config overrides) |
 | `web.py` | `App` (the API, HTTP-agnostic), `RequestHandler`, `StaticAssets`, `make_server()` |
-| `cli.py` | Argument parsing, wiring, startup banner |
+| `cli.py` | Argument parsing, wiring, startup banner, headless commands |
+| `bulk.py` | `BulkRunner`: one status or operation per repo on a thread pool, failures isolated per repo |
+| `filters.py` | `RepoFilter`: the dashboard's filter chips, name globs and search, for headless commands |
+| `report.py` | Plain-text tables and summaries for headless output |
 
 | JavaScript (`static/js/`) | Responsibility | Unit tested |
 |---|---|---|
@@ -301,7 +376,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 | Discovery | Depth, nested repos, skipped folders, worktrees, app folder excluded, unknown/traversal repo ids |
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |
-| CLI | Port fallback, `--no-browser`, bad folder, git missing |
+| CLI | Port fallback, `--no-browser`, bad folder, git missing; headless status and operations against real repos, filters, JSON, exit codes |
 
 ### JavaScript
 

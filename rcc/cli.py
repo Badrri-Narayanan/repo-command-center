@@ -1,33 +1,97 @@
-"""Command-line entry point: parse arguments, wire the app together, serve."""
+"""Command-line entry point: the dashboard server, plus headless commands for scripts and schedulers."""
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional, TextIO
 
+from .bulk import BulkRunner
+from .filters import RepoFilter
 from .openers import OpenerRegistry
-from .operations import Operations
+from .operations import ERROR, Operations
+from .report import op_report, status_table, tally
 from .web import App, NoFreePortError, make_server
 from .workspace import Workspace
 
 APP_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8765
+STATUS_JOBS = 10
+OP_JOBS = 6
+
+OP_COMMANDS = {
+    "fetch": ("fetch", "git fetch --all --prune"),
+    "pull": ("pull", "git pull --ff-only on the current branch"),
+    "sync": ("sync", "morning sync: fetch, switch to the default branch, pull --ff-only"),
+    "switch-default": ("switch_default", "switch to each repo's default branch"),
+}
+COMMANDS = ("serve", "status", *OP_COMMANDS)
+FILTER_FLAGS = (
+    ("--behind", "behind", "behind their upstream"),
+    ("--ahead", "ahead", "with unpushed commits"),
+    ("--dirty", "dirty", "with uncommitted changes or untracked files"),
+    ("--off-default", "offdefault", "not on their default branch"),
+    ("--has-stash", "stash", "with stash entries"),
+    ("--stale", "stale", "not fetched in the last 24 hours"),
+    ("--errors", "error", "where git status failed"),
+)
+
+
+def positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
+def _add_folder_args(parser: argparse.ArgumentParser):
+    parser.add_argument("folder", nargs="?", help="folder containing repos (default: current directory)")
+    parser.add_argument("--root", help=argparse.SUPPRESS)  # same as FOLDER, kept for compatibility
+    parser.add_argument("--depth", type=int, default=1, choices=range(Workspace.MIN_DEPTH, Workspace.MAX_DEPTH + 1),
+                        help="folder levels to search for repos, e.g. 2 for ~/code/<org>/<repo> (default 1)")
+
+
+def _add_selection_args(parser: argparse.ArgumentParser):
+    group = parser.add_argument_group("which repos (combined: a repo must match all of them)")
+    for flag, key, help_text in FILTER_FLAGS:
+        group.add_argument(flag, dest="filters", action="append_const", const=key, help=f"only repos {help_text}")
+    group.add_argument("--name", default="", metavar="GLOB", help="only repos whose name matches, e.g. 'payments-*'")
+    group.add_argument("--search", default="", metavar="TEXT", help="only repos whose name or current branch contains TEXT")
+    parser.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    parser.set_defaults(filters=[])
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="rcc", description="Repo Command Center - manage all git repos in a folder",
+        epilog="With no command it starts the dashboard: `rcc ~/code` is the same as `rcc serve ~/code`.")
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    serve = commands.add_parser("serve", help="start the dashboard in your browser (default)")
+    _add_folder_args(serve)
+    serve.add_argument("--port", type=int, default=DEFAULT_PORT)
+    serve.add_argument("--no-browser", action="store_true")
+    status = commands.add_parser("status", help="print the status of every repo")
+    _add_folder_args(status)
+    _add_selection_args(status)
+    for name, (_op, help_text) in OP_COMMANDS.items():
+        command = commands.add_parser(name, help=help_text)
+        _add_folder_args(command)
+        _add_selection_args(command)
+        command.add_argument("--jobs", type=positive_int, default=OP_JOBS, help=f"repos at a time (default {OP_JOBS})")
+    return parser
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Repo Command Center - manage all git repos in a folder")
-    parser.add_argument("folder", nargs="?", help="folder containing repos (default: current directory)")
-    parser.add_argument("--root", help="same as FOLDER (kept for compatibility)")
-    parser.add_argument("--depth", type=int, default=1, choices=range(Workspace.MIN_DEPTH, Workspace.MAX_DEPTH + 1),
-                        help="folder levels to search for repos, e.g. 2 for ~/code/<org>/<repo> (default 1)")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--no-browser", action="store_true")
-    return parser.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or (argv[0] not in COMMANDS and argv[0] not in ("-h", "--help")):
+        argv = ["serve", *argv]
+    return build_parser().parse_args(argv)
 
 
 def resolve_root(args: argparse.Namespace) -> Path:
@@ -61,9 +125,8 @@ def serve(server):
         server.server_close()
 
 
-def main(argv: Optional[List[str]] = None, server_factory=make_server, open_browser=webbrowser.open):
-    args = parse_args(argv)
-    app = build_app(resolve_root(args), args.depth)
+def serve_dashboard(args: argparse.Namespace, root: Path, server_factory, open_browser) -> int:
+    app = build_app(root, args.depth)
     try:
         server, port = server_factory(app, args.port)
     except NoFreePortError:
@@ -73,3 +136,49 @@ def main(argv: Optional[List[str]] = None, server_factory=make_server, open_brow
     if not args.no_browser:
         threading.Timer(0.4, open_browser, (url,)).start()
     serve(server)
+    return 0
+
+
+def run_headless(args: argparse.Namespace, workspace: Workspace, out: TextIO, clock: Callable[[], float]) -> int:
+    """Exit code 0 when every repo was ok or skipped, 1 when any failed."""
+    selector = RepoFilter(args.filters, args.name, args.search)
+    repos = [repo for repo in workspace.discover().values() if selector.matches_name(repo.name)]
+    if args.command == "status":
+        statuses = [s for s in BulkRunner(STATUS_JOBS).statuses(repos) if selector.matches(s, clock())]
+        if args.json:
+            _write_json(out, {"root": str(workspace.root), "repos": [s.to_dict() for s in statuses]})
+        else:
+            out.write((status_table(statuses, clock()) if statuses else _nothing_matched(workspace)) + "\n")
+        return 1 if any(s.error for s in statuses) else 0
+    if selector.needs_status:
+        matching = {s.name for s in BulkRunner(STATUS_JOBS).statuses(repos) if selector.matches(s, clock())}
+        repos = [repo for repo in repos if repo.name in matching]
+    results = BulkRunner(args.jobs).run(Operations(), OP_COMMANDS[args.command][0], repos, {})
+    outcomes = [(repo.name, result) for repo, result in zip(repos, results)]
+    if args.json:
+        _write_json(out, {"root": str(workspace.root), "command": args.command, "summary": tally(results),
+                          "results": [{"repo": name, **result.to_dict()} for name, result in outcomes]})
+    else:
+        out.write((op_report(args.command, outcomes) if outcomes else _nothing_matched(workspace)) + "\n")
+    return 1 if tally(results)[ERROR] else 0
+
+
+def _nothing_matched(workspace: Workspace) -> str:
+    return f"No repos matched in {workspace.root} (depth {workspace.depth})."
+
+
+def _write_json(out: TextIO, payload: dict):
+    out.write(json.dumps(payload, indent=2) + "\n")
+
+
+def main(argv: Optional[List[str]] = None, server_factory=make_server, open_browser=webbrowser.open,
+         out: Optional[TextIO] = None, clock: Callable[[], float] = time.time) -> int:
+    args = parse_args(argv)
+    root = resolve_root(args)
+    if args.command == "serve":
+        return serve_dashboard(args, root, server_factory, open_browser)
+    if out is None:
+        out = sys.stdout
+        if hasattr(out, "reconfigure"):  # a branch name the console encoding can't show must not crash the run
+            out.reconfigure(errors="replace")
+    return run_headless(args, Workspace(root, args.depth, exclude=APP_DIR), out, clock)
