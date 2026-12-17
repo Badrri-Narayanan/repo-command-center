@@ -15,7 +15,11 @@ FIELD_SEP = "\x1f"
 COMMIT_FORMAT = "%h%x1f%s%x1f%an%x1f%cr%x1f%ct"
 PRUNE_FORMAT = ("%(refname)%1f%(objectname)%1f%(upstream:track)%1f%(worktreepath)%1f"
                 "%(committerdate:relative)%1f%(contents:subject)")
+BRANCH_FORMAT = ("%(refname)%1f%(committerdate:relative)%1f%(objectname:short)%1f%(committerdate:unix)%1f"
+                 "%(upstream:short)%1f%(upstream:track)")
+BRANCH_FIELDS = BRANCH_FORMAT.count("%1f") + 1
 MERGED, GONE = "merged", "gone"
+_TRACK_COUNT = re.compile(r"(ahead|behind) (\d+)")
 
 _SSH_URL = re.compile(r"^ssh://(?:[^@/]+@)?(?P<host>[^@:/]+)(?::\d+)?/+(?P<path>.+?)(?:\.git)?/?$")
 # scp-like `[user@]host:path`. Without a user the host needs 2+ characters so `C:/code/x` stays a local path.
@@ -204,13 +208,13 @@ class Repository:
         return dot_git
 
     def branches(self) -> dict:
-        result = self.run("for-each-ref", "--sort=-committerdate",
-                          "--format=%(refname)%1f%(committerdate:relative)", "refs/heads", REMOTE_PREFIX)
+        result = self.run("for-each-ref", "--sort=-committerdate", f"--format={BRANCH_FORMAT}", "refs/heads", REMOTE_PREFIX)
         if not result.ok:
             raise RuntimeError(result.err)
         found: Dict[str, dict] = {}
         for line in result.out.splitlines():
-            self._add_branch(found, *line.split(FIELD_SEP))
+            fields = line.split(FIELD_SEP)
+            self._add_branch(found, *fields, *[""] * (BRANCH_FIELDS - len(fields)))  # output is stripped: \x1f counts as space
         return {"current": self.current_branch(), "branches": list(found.values())}
 
     def prunable_branches(self) -> dict:
@@ -240,8 +244,16 @@ class Repository:
         return int(result.out) if result.ok else 0
 
     @staticmethod
-    def _add_branch(found: Dict[str, dict], ref: str, rel: str):
+    def _add_branch(found: Dict[str, dict], ref: str, rel: str, sha: str, ts: str, upstream: str, track: str):
+        """Newest first; a local branch replaces the remote one of the same name. Local branches also say how
+        they compare with their upstream; `gone` means the upstream was deleted on the remote."""
         local = ref.startswith(LOCAL_PREFIX)
         name = ref[len(LOCAL_PREFIX if local else REMOTE_PREFIX):]
-        if local or (name != "HEAD" and name not in found):
-            found[name] = {"name": name, "local": local, "rel": rel}
+        if not local and (name == "HEAD" or name in found):
+            return
+        branch = {"name": name, "local": local, "rel": rel, "sha": sha, "ts": int(ts or 0)}
+        if local:
+            counts = dict((kind, int(n)) for kind, n in _TRACK_COUNT.findall(track))
+            branch.update(upstream=upstream or None, ahead=counts.get("ahead", 0), behind=counts.get("behind", 0),
+                          gone=track == "[gone]")
+        found[name] = branch

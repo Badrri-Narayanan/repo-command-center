@@ -143,6 +143,7 @@ class TestHttpApi(unittest.TestCase):
         status, data = self.call("GET", "/api/repos")
         self.assertEqual((status, data["repos"], data["depth"]), (200, ["svc"], 1))
         self.assertEqual(data["openers"], [{"id": "tool", "label": "Tool", "short": "T", "kind": "editor"}])
+        self.assertEqual(data["tickets"], {"pattern": r"[A-Z][A-Z0-9]+-\d+", "url": None})
 
     def test_status_and_branches(self):
         status, data = self.call("GET", "/api/status?repo=svc")

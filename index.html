@@ -14,7 +14,8 @@
     <h1>⌘ Repo Command Center</h1>
     <button class="rootbtn" id="root" data-pop title="Change folder"></button>
     <span class="spacer"></span>
-    <span class="root"><kbd>/</kbd> search · <kbd>a</kbd> select visible · <kbd>Esc</kbd> clear · <kbd>r</kbd> refresh</span>
+    <span class="root"><kbd>/</kbd> search · <kbd>a</kbd> select visible · <kbd>Esc</kbd> clear · <kbd>r</kbd> refresh · <kbd>t</kbd> tickets</span>
+    <button class="btn" id="ticketsBtn" aria-pressed="false" title="Branches grouped by ticket key across all repos (t)">🎫 Tickets</button>
     <button class="btn" id="helpBtn" title="How to use (?)">? Guide</button>
   </div>
   <div class="chips" id="chips"></div>
@@ -41,6 +42,7 @@
 </div>
 
 <main class="grid" id="grid"></main>
+<main class="ticketview" id="tickets" hidden></main>
 <div id="popover" hidden></div>
 <div id="toast" hidden></div>
 
@@ -141,7 +143,7 @@
     <ul>
       <li><b>Get everything back on main:</b> chip <i>Off default</i> → All visible → → Default branch.</li>
       <li><b>Find forgotten work:</b> chips <i>Unpushed</i>, <i>Uncommitted</i>, <i>Has stash</i>.</li>
-      <li><b>Work on one feature across several repos:</b> search the ticket number (e.g. <code>PROJ-123</code>). The search matches branch names too.</li>
+      <li><b>Work on one feature across several repos:</b> click <b>🎫 Tickets</b>. Every ticket key found in branch names (e.g. <code>PROJ-123</code>) gets a row listing its repos, their branch, ↑/↓ counts and a PR link. <b>Switch</b> puts every repo on its branch for that ticket, <b>Select</b> takes you back to the tiles with those repos selected, and the editor buttons open them all. Set your own key pattern and a link to your tracker in <code>~/.repo-command-center.json</code>; see the README.</li>
       <li><b>Open related repos together:</b> search a shared name part (e.g. <code>billing</code>) → select → More ▾ → Open in your editor.</li>
     </ul>
     <div class="tip">Up to 6 repos run at once, each with its own spinner. A summary toast shows ok / skipped / failed counts at the end.</div>
@@ -154,6 +156,7 @@
       <tr><td><kbd>a</kbd></td><td>Select all visible tiles</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Close popup → leave search → clear selection</td></tr>
       <tr><td><kbd>r</kbd></td><td>Refresh status of all repos (local only, no network)</td></tr>
+      <tr><td><kbd>t</kbd></td><td>Tickets view on / off</td></tr>
       <tr><td><kbd>?</kbd></td><td>Open this guide</td></tr>
       <tr><td><kbd>j</kbd> / <kbd>k</kbd>, <kbd>/</kbd>, <kbd>1</kbd>–<kbd>4</kbd></td><td>In the inspector: next / previous item, search, switch tab</td></tr>
     </table>
