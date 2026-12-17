@@ -7,7 +7,7 @@ from rcc.gitcmd import Git, GitResult
 
 
 class FakeRunner:
-    def __init__(self, returncode=0, stdout="", stderr="", raises=None):
+    def __init__(self, returncode=0, stdout=b"", stderr=b"", raises=None):
         self.result = subprocess.CompletedProcess([], returncode, stdout, stderr)
         self.raises = raises
         self.calls = []
@@ -33,16 +33,24 @@ class TestGitResult(unittest.TestCase):
 
 class TestGit(unittest.TestCase):
     def test_runs_git_in_repo_and_strips_output(self):
-        runner = FakeRunner(0, " hello \n", " warn \n")
+        runner = FakeRunner(0, b" hello \n", b" warn \n")
         result = Git(runner=runner).run(Path("/repo"), "status")
         self.assertEqual(result, GitResult(0, "hello", "warn"))
         cmd, kwargs = runner.calls[0]
         self.assertEqual(cmd, ["git", "-C", str(Path("/repo")), "status"])
-        self.assertEqual(kwargs["encoding"], "utf-8")
+        self.assertNotIn("text", kwargs)  # text mode would rewrite CRLF before Git sees it
+
+    def test_output_is_decoded_as_utf8_with_lf_newlines(self):
+        result = Git(runner=FakeRunner(0, "caf\u00e9\r\nline\rend\n".encode() + b"\xff", b"warn\r\nmore")).run(Path("."), "log")
+        self.assertEqual(result, GitResult(0, "caf\u00e9\nline\nend\n\ufffd", "warn\nmore"))
 
     def test_raw_keeps_stdout_untouched(self):
-        result = Git(runner=FakeRunner(0, " M a.txt\0", " warn \n")).run(Path("."), "status", raw=True)
+        result = Git(runner=FakeRunner(0, b" M a.txt\0", b" warn \n")).run(Path("."), "status", raw=True)
         self.assertEqual(result, GitResult(0, " M a.txt\0", "warn"))
+
+    def test_raw_keeps_windows_line_endings(self):
+        result = Git(runner=FakeRunner(0, b"+a\r\n \r\n")).run(Path("."), "diff", raw=True)
+        self.assertEqual(result.out, "+a\r\n \r\n")
 
     def test_never_prompts_for_credentials(self):
         runner = FakeRunner()

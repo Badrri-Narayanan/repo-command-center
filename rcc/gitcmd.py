@@ -27,6 +27,16 @@ class GitResult:
         return (self.err or self.out or f"git exited {self.code}").splitlines()[0]
 
 
+def decode(data: bytes) -> str:
+    """Bytes are decoded here rather than by subprocess, whose text mode rewrites CRLF as LF."""
+    return data.decode("utf-8", errors="replace")
+
+
+def to_lf(text: str) -> str:
+    """Text shown in the UI uses LF on every OS, whatever the file or platform uses."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 class Git:
     """Runs git so that it fails fast instead of waiting for a password or passphrase."""
 
@@ -39,13 +49,15 @@ class Git:
         self._ssh_hosts: Dict[str, Optional[str]] = {}
 
     def run(self, repo: Path, *args: str, raw: bool = False) -> GitResult:
-        """`raw` keeps stdout exactly as git wrote it (file contents, -z output); otherwise it is stripped."""
+        """`raw` keeps stdout exactly as git wrote it, line endings included (patches, file contents, -z output).
+        Otherwise newlines become LF and the text is stripped."""
         try:
-            done = self._runner(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", timeout=self._timeout, env=self.env())
+            done = self._runner(["git", "-C", str(repo), *args], capture_output=True,
+                                timeout=self._timeout, env=self.env())
         except subprocess.TimeoutExpired:
             return GitResult(self.TIMEOUT_EXIT_CODE, "", f"timed out after {self._timeout}s")
-        return GitResult(done.returncode, done.stdout if raw else done.stdout.strip(), done.stderr.strip())
+        out, err = decode(done.stdout), decode(done.stderr)
+        return GitResult(done.returncode, out if raw else to_lf(out).strip(), to_lf(err).strip())
 
     def ssh_hostname(self, host: str) -> Optional[str]:
         """The real host behind an alias from ~/.ssh/config (`ssh -G`), or None. Asked once per host."""

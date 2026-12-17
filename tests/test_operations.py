@@ -36,7 +36,7 @@ def translated_pull_runner(text):
     def run(cmd, **kwargs):
         done = subprocess.run(cmd, **kwargs)
         if "pull" in cmd:
-            done.stdout = text
+            done.stdout = text.encode()
         return done
     return run
 

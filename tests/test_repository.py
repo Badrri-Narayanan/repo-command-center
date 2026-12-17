@@ -83,7 +83,7 @@ class TestRepositoryWebUrl(unittest.TestCase):
             if cmd[0] == "ssh":
                 ssh_calls.append(cmd)
                 return subprocess.CompletedProcess(cmd, 0, "user git\nhostname github.com\n", "")
-            return subprocess.CompletedProcess(cmd, 0, "git@github-personal:acme/api.git\n", "")
+            return subprocess.CompletedProcess(cmd, 0, b"git@github-personal:acme/api.git\n", b"")
 
         repo = Repository(Path("/repo"), "api", Git(runner=runner))
         self.assertEqual(repo.web_url(), "https://github.com/acme/api")
