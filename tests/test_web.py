@@ -100,6 +100,31 @@ class TestHttpApi(unittest.TestCase):
         self.assertIn('src="static/js/main.js"', html)
         self.assertIn('href="static/css/app.css"', html)
 
+    def headers(self, path, token="test-token"):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        conn.request("GET", path, headers={"Host": f"127.0.0.1:{self.port}", "X-RCC-Token": token})
+        response = conn.getresponse()
+        response.read()
+        conn.close()
+        return response
+
+    def test_every_response_carries_the_security_headers(self):
+        for path in ("/", "/static/js/main.js", "/api/repos", "/api/nope"):
+            with self.subTest(path=path):
+                response = self.headers(path)
+                csp = response.getheader("Content-Security-Policy")
+                self.assertIn("script-src 'self'", csp)
+                self.assertIn("default-src 'none'", csp)
+                self.assertNotIn("unsafe", csp)
+                self.assertEqual(response.getheader("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(response.getheader("Referrer-Policy"), "no-referrer")
+
+    def test_page_has_no_inline_styles_or_scripts_the_policy_would_block(self):
+        html = self.call("GET", "/", token=None)[1]
+        self.assertNotIn("style=", html)
+        self.assertNotRegex(html, r"<script(?![^>]*\bsrc=)")
+        self.assertNotRegex(html, r"\son[a-z]+=")
+
     def test_static_assets_need_no_token(self):
         self.assertEqual(self.call("GET", "/static/js/model.js", token=None)[0], 200)
 
