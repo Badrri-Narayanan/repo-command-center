@@ -146,7 +146,7 @@ export class Dashboard {
   }
 
   showMore(anchor, names, status = null) {
-    this.popover.open(anchor, view.moreMenuHTML(this.store.openers, status));
+    this.popover.open(anchor, view.moreMenuHTML(this.store.openers, status, this.store.commands));
     this.popover.onClick(event => this.onMoreItem(event, names, status));
   }
 

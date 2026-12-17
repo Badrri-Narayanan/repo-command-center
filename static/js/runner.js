@@ -1,12 +1,20 @@
+import { COMMAND_PREFIX } from "./model.js";
 import { runPool } from "./util.js";
 
 export const CONFIRM_OPS = new Set(["stash", "stash_pop", "stash_drop"]);
 const STATUS_CONCURRENCY = 10;
 const OP_CONCURRENCY = 6;
 const OPEN_CONCURRENCY = 2;
+const COMMAND_CONCURRENCY = 2; // builds and test suites are heavy: two at a time keeps the machine usable
 const CONFIRM_PREVIEW = 12;
 
-export const concurrencyFor = op => (op.startsWith("open_") ? OPEN_CONCURRENCY : OP_CONCURRENCY);
+export function concurrencyFor(op) {
+  if (op.startsWith("open_")) return OPEN_CONCURRENCY;
+  return op.startsWith(COMMAND_PREFIX) ? COMMAND_CONCURRENCY : OP_CONCURRENCY;
+}
+
+/** Your own commands run programs, so they always ask first, even for one repo. */
+export const needsConfirm = op => CONFIRM_OPS.has(op) || op.startsWith(COMMAND_PREFIX);
 
 export function confirmMessage(label, names, preview = CONFIRM_PREVIEW) {
   const more = names.length > preview ? "\n…" : "";
@@ -58,7 +66,9 @@ export class OperationRunner {
   }
 
   confirmed(op, names) {
-    return !CONFIRM_OPS.has(op) || this.hooks.confirm(confirmMessage(this.store.opLabel(op), names));
+    if (!needsConfirm(op)) return true;
+    const label = this.store.opLabel(op);
+    return this.hooks.confirm(confirmMessage(op.startsWith(COMMAND_PREFIX) ? `Run ${label}` : label, names));
   }
 
   async runOne(op, name, extra, tally) {

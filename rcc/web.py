@@ -72,7 +72,8 @@ class App:
 
     def overview(self) -> dict:
         return {"root": str(self.workspace.root), "home": str(Path.home()), "depth": self.workspace.depth,
-                "repos": list(self.workspace.discover()), "openers": self.openers.public()}
+                "repos": list(self.workspace.discover()), "openers": self.openers.public(),
+                "commands": self.operations.commands.public()}
 
     def status(self, name: str) -> dict:
         return self.workspace.resolve(name).status().to_dict()

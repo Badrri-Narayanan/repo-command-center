@@ -8,6 +8,7 @@ from unittest import mock
 
 from helpers import GitTestCase, git
 from rcc import cli
+from rcc.commands import Command, CommandRegistry
 from rcc.web import NoFreePortError
 
 
@@ -85,6 +86,12 @@ class TestMain(unittest.TestCase):
             self.run_main([str(self.folder)])
         with self.assertRaises(SystemExit):
             self.run_main([str(self.folder)], factory=mock.Mock(side_effect=NoFreePortError))
+
+    def test_banner_lists_your_commands(self):
+        app = cli.build_app(self.folder, 1)
+        self.assertNotIn("your commands", cli.banner(app, "http://x/"))
+        app.operations.commands = CommandRegistry([Command("t", "Tests", ("make",)), Command("l", "Lint", ("make",))])
+        self.assertIn("your commands: Tests, Lint", cli.banner(app, "http://x/"))
 
     def test_app_excludes_its_own_folder(self):
         app = cli.build_app(self.folder, 1)

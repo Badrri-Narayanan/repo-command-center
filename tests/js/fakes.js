@@ -33,9 +33,9 @@ export function repo(name, overrides = {}) {
   };
 }
 
-export function makeStore(repos = [], { prefs = makePrefs(), openers = [] } = {}) {
+export function makeStore(repos = [], { prefs = makePrefs(), openers = [], commands } = {}) {
   const store = new RepoStore(prefs, () => NOW_MS);
-  store.applyOverview({ root: "/code", home: "/home/me", depth: 1, repos: repos.map(r => r.name), openers });
+  store.applyOverview({ root: "/code", home: "/home/me", depth: 1, repos: repos.map(r => r.name), openers, commands });
   repos.forEach(r => store.setStatus(r.name, r));
   return store;
 }
