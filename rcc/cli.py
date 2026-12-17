@@ -15,6 +15,7 @@ from typing import Callable, List, Optional, TextIO
 
 from .bulk import BulkRunner, describe
 from .explorer import Explorer
+from .commands import CommandRegistry
 from .filters import RepoFilter
 from .openers import OpenerRegistry
 from .operations import ERROR, Operations
@@ -130,14 +131,20 @@ def resolve_root(args: argparse.Namespace) -> Path:
 def build_app(root: Path, depth: int) -> App:
     openers = OpenerRegistry.detect()
     workspace = Workspace(root, depth, exclude=APP_DIR)
-    return App(workspace, Operations(openers=openers), openers, APP_DIR, tickets=TicketSettings.load())
+    return App(workspace, Operations(openers=openers, commands=CommandRegistry.load()), openers, APP_DIR,
+               tickets=TicketSettings.load())
 
 
 def banner(app: App, url: str) -> str:
     tools = ", ".join(o.label for o in app.openers) or "none detected"
     ws = app.workspace
     return (f"Repo Command Center: {url}\n  folder: {ws.root} ({len(ws.discover())} repos, depth {ws.depth})"
-            f"\n  open-in tools: {tools}\n  Ctrl+C to stop")
+            f"\n  open-in tools: {tools}{_commands_line(app)}\n  Ctrl+C to stop")
+
+
+def _commands_line(app: App) -> str:
+    labels = ", ".join(c.label for c in app.operations.commands)
+    return f"\n  your commands: {labels}" if labels else ""
 
 
 def serve(server):

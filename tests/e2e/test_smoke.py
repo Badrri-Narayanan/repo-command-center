@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from helpers import Fixture, git  # noqa: E402
+from rcc.commands import Command, CommandRegistry  # noqa: E402
 from rcc.gitcmd import Git  # noqa: E402
 from rcc.openers import Opener, OpenerRegistry  # noqa: E402
 from rcc.operations import Operations  # noqa: E402
@@ -36,6 +37,8 @@ document.addEventListener("securitypolicyviolation", e =>
   console.error(`CSP violation: ${e.violatedDirective} blocked ${e.blockedURI || "inline code"}`));
 """
 SKIP_HELP = 'localStorage.setItem("rcc.helpSeen", "true");'
+# One of "your own commands": prints the repo's folder name and fails in beta.
+CHECK = "import os, sys; name = os.path.basename(os.getcwd()); print('checked', name); sys.exit(name == 'beta')"
 
 
 class SmokeTest(unittest.TestCase):
@@ -71,7 +74,8 @@ class SmokeTest(unittest.TestCase):
         self.page.set_default_timeout(TIMEOUT_MS)
         self.page.on("console", lambda msg: msg.type == "error" and self.errors.append(msg.text))
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        self.page.on("dialog", lambda dialog: dialog.accept())
+        self.dialogs = []
+        self.page.on("dialog", lambda dialog: (self.dialogs.append(dialog.message), dialog.accept()))
 
     def tearDown(self):
         self.assertEqual(self.errors, [], "the page logged errors")
@@ -97,7 +101,8 @@ class SmokeTest(unittest.TestCase):
 
     def start_server(self):
         openers = OpenerRegistry([Opener("tool", "Tool", "T", "editor", ("tool", "{path}"))])
-        operations = Operations(openers=openers, launcher=lambda cmd, cwd: self.launched.append(cmd))
+        commands = CommandRegistry([Command("check", "Check", (sys.executable, "-c", CHECK))])
+        operations = Operations(openers=openers, launcher=lambda cmd, cwd: self.launched.append(cmd), commands=commands)
         app = App(Workspace(self.fx.root, 1, Git()), operations, openers, APP_DIR)
         server, port = make_server(app, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -252,6 +257,20 @@ class SmokeTest(unittest.TestCase):
         self.page.locator('#popover [data-op="open_tool"]').click()
         expect(self.page.locator("#logList li.ok")).to_contain_text("opened in Tool")
         self.assertEqual(self.launched, [["tool", str(self.fx.root / "beta")]])
+
+    def test_runs_your_command_on_a_selection_after_asking(self):
+        self.open()
+        self.page.locator("#selAll").check()
+        self.page.locator('#bulk [data-bulk="more"]').click()
+        self.page.locator('#popover [data-op="cmd_check"]').click()
+
+        expect(self.tile("alpha").locator(".result.ok")).to_contain_text("Check: exit 0 after")
+        expect(self.tile("beta").locator(".result.error")).to_contain_text("Check: failed: exit 1 after")
+        self.assertEqual(self.dialogs, ["Run Check on 2 repo(s)?\n\nalpha\nbeta"])
+        self.page.locator("#log > summary").click()
+        beta_entry = self.page.locator("#logList li.error", has_text="beta")
+        beta_entry.locator("summary").click()
+        expect(beta_entry.locator("pre")).to_have_text("checked beta")
 
     def test_tickets_view_groups_branches_switches_and_selects(self):
         alpha, beta = self.fx.root / "alpha", self.fx.root / "beta"

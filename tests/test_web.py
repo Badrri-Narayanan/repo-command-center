@@ -1,5 +1,6 @@
 import http.client
 import json
+import sys
 import tempfile
 import threading
 import unittest
@@ -7,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import Fixture, git
+from rcc.commands import Command, CommandRegistry
 from rcc.gitcmd import Git
 from rcc.openers import Opener, OpenerRegistry
 from rcc.operations import Operations
@@ -66,7 +68,9 @@ class TestHttpApi(unittest.TestCase):
         cls.fx.remote_repo("svc")
         cls.launched = []
         openers = OpenerRegistry([Opener("tool", "Tool", "T", "editor", ("tool", "{path}"))])
-        ops = Operations(openers=openers, launcher=lambda cmd, cwd: cls.launched.append(cmd))
+        hello = (sys.executable, "-c", "import os; print('hello from', os.getcwd())")
+        commands = CommandRegistry([Command("hello", "Say hello", hello)])
+        ops = Operations(openers=openers, launcher=lambda cmd, cwd: cls.launched.append(cmd), commands=commands)
         cls.workspace = Workspace(cls.fx.root, 1, Git())
         cls.app = App(cls.workspace, ops, openers, APP_DIR, token="test-token")
         cls.server, cls.port = make_server(cls.app, 0)
@@ -143,7 +147,16 @@ class TestHttpApi(unittest.TestCase):
         status, data = self.call("GET", "/api/repos")
         self.assertEqual((status, data["repos"], data["depth"]), (200, ["svc"], 1))
         self.assertEqual(data["openers"], [{"id": "tool", "label": "Tool", "short": "T", "kind": "editor"}])
+        self.assertEqual(data["commands"], [{"id": "hello", "label": "Say hello"}])
         self.assertEqual(data["tickets"], {"pattern": r"[A-Z][A-Z0-9]+-\d+", "url": None})
+
+    def test_runs_a_configured_command_by_id_only(self):
+        status, data = self.call("POST", "/api/op", {"op": "cmd_hello", "repo": "svc", "cmd": ["false"]})
+        self.assertEqual((status, data["result"]), (200, "ok"))
+        self.assertIn("hello from", data["output"])
+        self.assertEqual(data["status"]["name"], "svc")
+        status, data = self.call("POST", "/api/op", {"op": "cmd_other", "repo": "svc"})
+        self.assertEqual((status, data["error"]), (400, "unknown op: cmd_other"))
 
     def test_status_and_branches(self):
         status, data = self.call("GET", "/api/status?repo=svc")

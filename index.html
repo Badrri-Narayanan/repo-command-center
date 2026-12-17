@@ -108,7 +108,7 @@
       <tr><td><b>Branch ▾</b></td><td>Searchable list of local and remote branches, newest first. ● marks the current branch. Picking a remote-only branch creates a local tracking branch.</td></tr>
       <tr><td><b>VS / Cu / IJ</b></td><td>Open in VS Code / Cursor / IntelliJ IDEA. Only editors installed on this machine are shown. Add others (Sublime, PyCharm, Zed…) in <code>~/.repo-command-center.json</code>; see the README.</td></tr>
       <tr><td><b>GH / GL / BB</b></td><td>Open the repo on GitHub / GitLab / Bitbucket (from the <code>origin</code> remote).</td></tr>
-      <tr><td><b>⋯</b></td><td><i>Update main</i> (fast-forward the default branch without leaving yours), Stash (incl. untracked), Pop stash, Prune branches (with a preview), every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status.</td></tr>
+      <tr><td><b>⋯</b></td><td><i>Update main</i> (fast-forward the default branch without leaving yours), Stash (incl. untracked), Pop stash, Prune branches (with a preview), every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status. <i>Run …</i> entries are your own commands (tests, builds) from <code>~/.repo-command-center.json</code>; they ask before running and the output goes to the Activity log.</td></tr>
       <tr><td><b>Log</b></td><td>Opens the read-only <b>inspector</b> for the repo (see below).</td></tr>
       <tr><td><b>☆</b></td><td>Pin a repo so it always sorts to the top (remembered in this browser).</td></tr>
     </table>
@@ -138,7 +138,7 @@
       <tr><td><b>→ Default branch</b></td><td>Switch every selected repo to its own default branch.</td></tr>
       <tr><td><b>Checkout…</b></td><td>Type a branch name (e.g. <code>develop</code> or <code>feat/PROJ-123</code>). Repos that don't have it are skipped.</td></tr>
       <tr><td><b>Fetch</b></td><td>Fetch the selection.</td></tr>
-      <tr><td><b>More ▾</b></td><td>Update default branch (without switching), Stash, Pop, Prune, and open all selected repos in any installed editor, file manager or terminal.</td></tr>
+      <tr><td><b>More ▾</b></td><td>Update default branch (without switching), Stash, Pop, Prune, run your own commands (two repos at a time), and open all selected repos in any installed editor, file manager or terminal.</td></tr>
     </table>
     <h3>Recipes</h3>
     <ul>

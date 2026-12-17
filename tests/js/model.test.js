@@ -239,6 +239,15 @@ describe("RepoStore", () => {
     assert.equal(store.opLabel("custom"), "custom");
   });
 
+  it("labels your commands and records their results on the tile", () => {
+    const store = makeStore([], { commands: [{ id: "test", label: "Gradle test" }] });
+    assert.equal(store.opLabel("cmd_test"), "Gradle test");
+    assert.equal(store.opLabel("cmd_gone"), "gone");
+    store.recordResult("a", "cmd_test", "error", "failed: exit 1 after 2s");
+    assert.equal(store.results.get("a").message, "failed: exit 1 after 2s");
+    assert.deepEqual(makeStore().commands, []);
+  });
+
   it("keeps the ticket settings from the overview, with defaults", () => {
     const store = makeStore();
     assert.deepEqual(store.tickets, { pattern: null, url: null });
