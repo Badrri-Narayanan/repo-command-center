@@ -161,7 +161,23 @@ Each tile also shows the last commit (message, author, age) and **when the repo 
 - **Open in** VS Code, Cursor, IntelliJ, plus your file manager and terminal (only installed tools are shown)
 - **GH / GL / BB:** open the repo on GitHub, GitLab or Bitbucket, with links to PRs/MRs, CI, and *open a PR for this branch*
 - **Log:** open the inspector (history, changes, stashes, tags; see below)
-- **⋯ menu:** stash (incl. untracked), pop stash, prune merged branches, inspector tabs, copy path, refresh
+- **⋯ menu:** update the default branch in place, stash (incl. untracked), pop stash, prune branches, inspector tabs, copy path, refresh
+
+### Pruning branches
+
+**Prune branches…** (in ⋯ and in bulk **More ▾**) opens a preview of the local branches it would delete,
+grouped by repo:
+
+- **merged**: fully merged into the default branch. Deleted with `git branch -d`.
+- **remote deleted**: its upstream was deleted on the remote, which is how squash- and rebase-merged
+  branches look after a fetch (`git branch --merged` can't see those). Deleted with `git branch -D`. The
+  preview says how many of its commits aren't on the default branch by hash, so you can spot one that
+  was deleted on the remote without being merged.
+
+Everything starts ticked; untick what you want to keep. **Fetch first** refreshes the remote state so newly
+deleted remote branches show up. The current branch, the default branch and branches checked out in
+another worktree are never listed, and the server re-checks every name before deleting it. Each prune's
+entry in the **Activity log** has an **Undo** button that recreates the deleted branches at their old commits.
 
 ### Inspector: history, changes, stashes and tags
 
@@ -300,8 +316,9 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `forge.js` | GitHub / GitLab / Bitbucket links | ✓ |
 | `diff.js` | Unified-diff parser, porcelain grouping | ✓ |
 | `inspector-view.js` | Pure HTML for the inspector (lists, commit detail, diffs, file view) | ✓ |
+| `prune-view.js` | Pure HTML for the prune preview, and grouping the ticked branches by repo | ✓ |
 | `util.js` | Escaping, time-ago, concurrency pool, `Prefs` (localStorage) | ✓ |
-| `dashboard.js`, `inspector.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
+| `dashboard.js`, `inspector.js`, `prune.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
 
 ## Security
 
@@ -376,7 +393,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 | Area | What's covered |
 |---|---|
 | Git status | Porcelain parsing in isolation, then clean, dirty, ahead/behind, detached HEAD, merge conflicts, stashes, empty and broken repos |
-| Operations | Fetch, ff-only pull (incl. diverged → error), switch/checkout (invalid names, remote-only branches, dirty → skipped), morning sync short-circuiting and its update-in-place fallback, default branch fast-forwarded without switching (behind, up to date, diverged, checked out in a worktree), stash round-trip, prune merged-only |
+| Operations | Fetch, ff-only pull (incl. diverged → error), switch/checkout (invalid names, remote-only branches, dirty → skipped), morning sync short-circuiting and its update-in-place fallback, default branch fast-forwarded without switching (behind, up to date, diverged, checked out in a worktree), stash round-trip, prune: merged and remote-deleted branches listed, protected branches never listed, only still-prunable names deleted, undo restores the old commits |
 | Discovery | Depth, nested repos, skipped folders, worktrees, app folder excluded, unknown/traversal repo ids |
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |
@@ -400,7 +417,7 @@ covered by the browser smoke test below.
 One end-to-end pass through the real page in headless Chromium, against the real server and real repos:
 status badges and the first-visit guide, a filter chip, select all and a bulk pull, Fetch all, the branch
 picker checking out a remote-only branch, every inspector tab, a pin surviving a reload, the folder picker,
-and an "open in" tool. Any console error, uncaught exception or Content-Security-Policy violation fails it.
+updating main from a dirty branch, pruning with the preview and undoing it, and an "open in" tool. Any console error, uncaught exception or Content-Security-Policy violation fails it.
 
 Playwright is a test-only dependency, like `coverage`; the app itself still needs nothing installed. The
 unit suite doesn't pick this test up (`tests/e2e/` has no `__init__.py`).

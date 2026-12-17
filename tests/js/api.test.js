@@ -18,12 +18,14 @@ function fakeFetch(responses) {
 
 describe("ApiClient", () => {
   it("sends the token and encodes repo names", async () => {
-    const { fetchFn, calls } = fakeFetch([{ body: { branch: "main" } }, { body: { branches: [] } }]);
+    const { fetchFn, calls } = fakeFetch([{ body: { branch: "main" } }, { body: { branches: [] } }, { body: { branches: [] } }]);
     const api = new ApiClient("tok", fetchFn);
     assert.deepEqual(await api.status("org/my repo"), { branch: "main" });
     await api.branches("a&b");
+    await api.prunable("a b");
     assert.equal(calls[0].path, "/api/status?repo=org%2Fmy%20repo");
     assert.equal(calls[1].path, "/api/branches?repo=a%26b");
+    assert.equal(calls[2].path, "/api/prunable?repo=a%20b");
     assert.equal(calls[0].init.method, "GET");
     assert.equal(calls[0].init.headers["X-RCC-Token"], "tok");
     assert.equal(calls[0].init.body, undefined);

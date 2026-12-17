@@ -79,6 +79,15 @@ class Fixture:
             self.commit(upstream, f"upstream {i}", f"up{i}.txt")
         git(upstream, "push", "-q", "origin", branch)
 
+    def gone_branch(self, clone: Path, branch: str):
+        """A pushed branch whose remote copy was then deleted, as after a squash merge on the forge."""
+        git(clone, "checkout", "-q", "-b", branch)
+        self.commit(clone, f"work on {branch}", f"{branch}.txt")
+        git(clone, "push", "-q", "-u", "origin", branch)
+        git(clone, "push", "-q", "origin", "--delete", branch)
+        git(clone, "checkout", "-q", "-")
+        git(clone, "fetch", "-q", "--prune")
+
     def push_branch(self, name: str, branch: str):
         upstream = self.upstream(name)
         git(upstream, "checkout", "-q", "-b", branch)

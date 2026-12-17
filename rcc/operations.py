@@ -8,11 +8,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from .explorer import Explorer
+from .explorer import Explorer, check_rev
 from .gitcmd import GitResult
 from .openers import Opener, OpenerRegistry
 from .policy import SwitchPolicy
-from .repository import LOCAL_PREFIX, REMOTE, REMOTE_PREFIX, Repository, RepoStatus
+from .repository import GONE, LOCAL_PREFIX, REMOTE, REMOTE_PREFIX, Repository, RepoStatus
 
 OK, SKIPPED, ERROR = "ok", "skipped", "error"
 OPEN_PREFIX = "open_"
@@ -25,6 +25,7 @@ class OpResult:
     result: str
     message: str
     output: str = ""
+    data: Optional[dict] = None
 
     @classmethod
     def ok(cls, message: str, output: str = "") -> "OpResult":
@@ -49,7 +50,10 @@ class OpResult:
         return self.result == OK
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        result = asdict(self)
+        if self.data is None:
+            del result["data"]
+        return result
 
 
 def launch_detached(cmd: List[str], cwd: Path):
@@ -73,7 +77,7 @@ class Operations:
             "fetch": self.fetch, "pull": self.pull, "switch_default": self.switch_default,
             "checkout": self.checkout, "sync": self.sync, "update_default": self.update_default, "stash": self.stash,
             "stash_pop": self.stash_pop, "stash_apply": self.stash_apply, "stash_drop": self.stash_drop,
-            "prune_merged": self.prune_merged,
+            "prune": self.prune, "restore_branches": self.restore_branches,
         }
 
     def names(self) -> List[str]:
@@ -211,29 +215,57 @@ class Operations:
         ref = Explorer(repo).stash_ref(body.get("index"))
         return OpResult.from_git(repo.run("stash", "drop", ref), f"dropped {ref}")
 
-    def prune_merged(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
-        default = repo.default_branch()
-        merged = repo.run("branch", "--merged", default, "--format=%(refname:short)")
-        if not merged.ok:
-            return OpResult.error(merged.err)
-        keep = {default, repo.current_branch()}
-        victims = [b for b in merged.out.splitlines() if b and b not in keep]
+    def prune(self, repo: Repository, body: dict) -> OpResult:
+        """Delete the chosen branches, but only those that are still prunable now: the list is recomputed
+        here, so a stale or hand-made request can never delete anything else."""
+        chosen = self._requested_names(body)
+        prunable = {b["name"]: b for b in repo.prunable_branches()["branches"]}
+        victims = [prunable[name] for name in chosen if name in prunable]
+        kept = [name for name in chosen if name not in prunable]
         if not victims:
-            return OpResult.ok("no merged branches to prune")
-        return self._delete_branches(repo, victims)
-
-    @staticmethod
-    def _delete_branches(repo: Repository, names: List[str]) -> OpResult:
-        results = {name: repo.run("branch", "-d", name) for name in names}  # -d refuses unmerged work
-        deleted = [name for name, r in results.items() if r.ok]
+            return OpResult.skipped("skipped: nothing to prune" + (f" ({', '.join(kept)} no longer prunable)" if kept else ""))
+        results = {b["name"]: repo.run("branch", "-D" if b["reason"] == GONE else "-d", "--", b["name"]) for b in victims}
+        deleted = [{"name": b["name"], "sha": b["sha"]} for b in victims if results[b["name"]].ok]
         failed = [name for name, r in results.items() if not r.ok]
         log = "\n".join(r.out or r.err for r in results.values())
-        if failed and not deleted:
+        if not deleted:
             return OpResult.error(results[failed[0]].error_line, log)
-        message = f"pruned {len(deleted)}: {', '.join(deleted)}"
+        message = f"deleted {len(deleted)}: {', '.join(d['name'] for d in deleted)}"
         if failed:
-            message += f"; could not delete {len(failed)}: {', '.join(failed)}"
-        return OpResult.ok(message, log)
+            message += f"; could not delete {', '.join(failed)}"
+        if kept:
+            message += f"; kept {', '.join(kept)} (no longer prunable)"
+        return OpResult(OK, message, log, {"deleted": deleted})
+
+    @staticmethod
+    def _requested_names(body: dict) -> List[str]:
+        names = body.get("branches")
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError("branches must be a list of names")
+        return names
+
+    def restore_branches(self, repo: Repository, body: dict) -> OpResult:
+        """Undo for prune: recreate each branch at the commit it pointed to."""
+        entries = body.get("branches")
+        if not isinstance(entries, list) or not entries or not all(isinstance(e, dict) for e in entries):
+            raise ValueError("branches must be a list of {name, sha}")
+        restored: List[str] = []
+        failed: List[str] = []
+        outputs: List[str] = []
+        pairs = [(str(e.get("name", "")), check_rev(str(e.get("sha", "")))) for e in entries]
+        for name, _sha in pairs:
+            if not repo.is_valid_branch_name(name):
+                raise ValueError(f"invalid branch name: {name!r}")
+        for name, sha in pairs:
+            result = repo.run("branch", "--", name, sha)
+            (restored if result.ok else failed).append(name)
+            outputs.append(result.output)
+        if not restored:
+            return OpResult.error(f"could not restore {', '.join(failed)}", "\n".join(outputs))
+        message = f"restored {len(restored)}: {', '.join(restored)}"
+        if failed:
+            message += f"; could not restore {', '.join(failed)}"
+        return OpResult.ok(message, "\n".join(o for o in outputs if o))
 
     def open(self, repo: Repository, opener: Opener) -> OpResult:
         self._launch(opener.command_for(repo.path), repo.path)

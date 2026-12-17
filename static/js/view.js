@@ -120,7 +120,7 @@ export function moreMenuHTML(openers, status) {
     ${popItem('data-op="update_default"', `Update ${target}`, "stay on current branch")}
     ${popItem('data-op="stash"', "Stash changes", "incl. untracked")}
     ${popItem('data-op="stash_pop"', "Pop latest stash")}
-    ${popItem('data-op="prune_merged"', "Prune merged local branches", "git branch -d", "danger")}
+    ${popItem('data-prune="1"', "Prune branches…", "merged or remote deleted · preview first", "danger")}
     <div class="pop-sep"></div>${open}${status ? singleRepoItems(status) : ""}
   </div>`;
 }
@@ -150,7 +150,8 @@ export function rootPickerHTML(root, depth, recent, maxDepth = 4) {
     <button class="btn primary" id="goRoot">Open folder</button>${recentList}`;
 }
 
-export function logEntryHTML(entry, label, time) {
+export function logEntryHTML(entry, label, time, undoId = null) {
   const output = entry.output ? `<details><summary>output</summary><pre>${esc(entry.output)}</pre></details>` : "";
-  return `<time>${esc(time)}</time><b>${esc(entry.name)}</b><span class="op">${esc(label)}</span><span class="msg">${esc(entry.message)}</span>${output}`;
+  const undo = undoId === null ? "" : `<button class="btn" data-undo="${undoId}" title="Recreate the deleted branches at their old commits">Undo</button>`;
+  return `<time>${esc(time)}</time><b>${esc(entry.name)}</b><span class="op">${esc(label)}</span><span class="msg">${esc(entry.message)}</span>${undo}${output}`;
 }

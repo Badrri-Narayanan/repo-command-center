@@ -1,9 +1,10 @@
 import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import GitTestCase, git
-from rcc.gitcmd import Git
+from rcc.gitcmd import Git, GitResult
 from rcc.repository import Commit, PorcelainParser, Repository, RepoStatus, web_url
 
 ALIASES = {"github-personal": "github.com", "bb": "bitbucket.corp.com"}
@@ -233,6 +234,50 @@ class TestRepositoryBranches(GitTestCase):
         not_a_repo.mkdir()
         with self.assertRaises(RuntimeError):
             self.repository(not_a_repo).branches()
+
+
+class TestPrunableBranches(GitTestCase):
+    def setUp(self):
+        super().setUp()
+        self.path = self.fx.remote_repo("svc")
+        self.repo = self.repository(self.path)
+
+    def names(self):
+        return {b["name"]: (b["reason"], b["unmerged"]) for b in self.repo.prunable_branches()["branches"]}
+
+    def test_merged_and_gone_branches_are_listed(self):
+        git(self.path, "branch", "merged")
+        self.fx.gone_branch(self.path, "squashed")
+        git(self.path, "checkout", "-q", "-b", "live")
+        self.fx.commit(self.path, "live work", "live.txt")
+        git(self.path, "push", "-q", "-u", "origin", "live")
+        git(self.path, "checkout", "-q", "-b", "local-only")
+        git(self.path, "checkout", "-q", "main")
+        self.assertEqual(self.names(), {"merged": ("merged", 0), "squashed": ("gone", 1)})
+        data = self.repo.prunable_branches()
+        self.assertEqual(data["default"], "main")
+        self.assertIsNotNone(data["fetchedAt"])
+        squashed = next(b for b in data["branches"] if b["name"] == "squashed")
+        self.assertEqual((squashed["sha"], squashed["subject"]), (git(self.path, "rev-parse", "squashed"), "work on squashed"))
+
+    def test_never_lists_the_current_default_or_a_worktree_branch(self):
+        git(self.path, "branch", "in-worktree")
+        git(self.path, "worktree", "add", "-q", str(self.fx.base / "wt"), "in-worktree")
+        git(self.path, "checkout", "-q", "-b", "current")
+        self.assertEqual(self.names(), {})
+
+    def test_without_a_local_default_branch(self):
+        self.fx.gone_branch(self.path, "squashed")
+        git(self.path, "checkout", "-q", "-b", "feat")
+        git(self.path, "branch", "-q", "-D", "main")
+        self.assertEqual(self.names(), {"squashed": ("gone", 0)})
+
+    def test_git_failures(self):
+        real_run = self.repo.run
+        with mock.patch.object(self.repo, "run", side_effect=lambda *a: GitResult(1, "", "fatal: broken")
+                               if a[0] == "for-each-ref" else real_run(*a)), self.assertRaises(RuntimeError):
+            self.repo.prunable_branches()
+        self.assertEqual(self.repo._count("nope..also-nope"), 0)
 
 
 class TestGitDir(GitTestCase):
