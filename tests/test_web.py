@@ -148,6 +148,7 @@ class TestHttpApi(unittest.TestCase):
         self.assertEqual((status, data["repos"], data["depth"]), (200, ["svc"], 1))
         self.assertEqual(data["openers"], [{"id": "tool", "label": "Tool", "short": "T", "kind": "editor"}])
         self.assertEqual(data["commands"], [{"id": "hello", "label": "Say hello"}])
+        self.assertEqual(data["tickets"], {"pattern": r"[A-Z][A-Z0-9]+-\d+", "url": None})
 
     def test_runs_a_configured_command_by_id_only(self):
         status, data = self.call("POST", "/api/op", {"op": "cmd_hello", "repo": "svc", "cmd": ["false"]})

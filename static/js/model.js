@@ -63,6 +63,7 @@ export class RepoStore {
     this.names = [];
     this.openers = [];
     this.commands = [];
+    this.tickets = { pattern: null, url: null };
     this.query = "";
     this.loadedAt = 0;
     this.sort = SORTS[prefs.get("rcc.sort")] ? prefs.get("rcc.sort") : "attention";
@@ -79,8 +80,8 @@ export class RepoStore {
     this.pins = new Set(); // per root folder: loaded by applyOverview once the root is known
   }
 
-  applyOverview({ root, home, depth, repos, openers, commands = [] }) {
-    Object.assign(this, { root, home, depth, openers, commands, names: repos });
+  applyOverview({ root, home, depth, repos, openers, commands = [], tickets = { pattern: null, url: null } }) {
+    Object.assign(this, { root, home, depth, openers, commands, tickets, names: repos });
     for (const name of repos) {
       if (!this.repos.has(name)) this.repos.set(name, { name, loading: true });
     }

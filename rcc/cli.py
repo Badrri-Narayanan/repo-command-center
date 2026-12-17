@@ -18,6 +18,7 @@ from .filters import RepoFilter
 from .openers import OpenerRegistry
 from .operations import ERROR, Operations
 from .report import op_report, status_table, tally
+from .tickets import TicketSettings
 from .web import App, NoFreePortError, make_server
 from .workspace import Workspace
 
@@ -109,7 +110,8 @@ def resolve_root(args: argparse.Namespace) -> Path:
 def build_app(root: Path, depth: int) -> App:
     openers = OpenerRegistry.detect()
     workspace = Workspace(root, depth, exclude=APP_DIR)
-    return App(workspace, Operations(openers=openers, commands=CommandRegistry.load()), openers, APP_DIR)
+    return App(workspace, Operations(openers=openers, commands=CommandRegistry.load()), openers, APP_DIR,
+               tickets=TicketSettings.load())
 
 
 def banner(app: App, url: str) -> str:

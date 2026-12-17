@@ -272,6 +272,36 @@ class SmokeTest(unittest.TestCase):
         beta_entry.locator("summary").click()
         expect(beta_entry.locator("pre")).to_have_text("checked beta")
 
+    def test_tickets_view_groups_branches_switches_and_selects(self):
+        alpha, beta = self.fx.root / "alpha", self.fx.root / "beta"
+        git(alpha, "branch", "feat/OFF-12-login")
+        git(beta, "switch", "-q", "-c", "fix/OFF-12-api")
+        git(beta, "branch", "feat/OFF-7")
+        self.open()
+        self.page.keyboard.press("t")
+
+        rows = self.page.locator("table.tickets tbody tr")
+        expect(rows).to_have_count(2)
+        off12 = self.page.locator('tr[data-ticket="OFF-12"]')
+        expect(off12).to_contain_text("2 repo(s)")
+        expect(off12.locator(".trepo", has_text="beta")).to_contain_text("● ⎇ fix/OFF-12-api")
+        expect(off12.locator(".trepo", has_text="beta")).to_contain_text("± uncommitted")
+        expect(off12.locator(".trepo", has_text="alpha")).to_contain_text("not pushed")
+
+        self.page.locator("#q").fill("off-7")
+        expect(rows).to_have_count(1)
+        self.page.locator("#q").fill("")
+
+        off12.locator("[data-tswitch]").click()
+        expect(off12.locator("[data-tswitch]")).to_have_text("All on it")
+        expect(off12.locator(".trepo", has_text="alpha")).to_contain_text("● ⎇ feat/OFF-12-login")
+        self.assertEqual(git(alpha, "branch", "--show-current"), "feat/OFF-12-login")
+
+        off12.locator("[data-tselect]").click()
+        expect(self.page.locator("#tickets")).to_be_hidden()
+        expect(self.page.locator(".tile.selected")).to_have_count(2)
+        expect(self.page.locator('.chip.on[data-filter="selected"]')).to_be_visible()
+
 
 if __name__ == "__main__":
     unittest.main()

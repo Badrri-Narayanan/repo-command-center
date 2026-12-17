@@ -248,6 +248,13 @@ describe("RepoStore", () => {
     assert.deepEqual(makeStore().commands, []);
   });
 
+  it("keeps the ticket settings from the overview, with defaults", () => {
+    const store = makeStore();
+    assert.deepEqual(store.tickets, { pattern: null, url: null });
+    store.applyOverview({ root: "/code", home: "", depth: 1, repos: [], openers: [], tickets: { pattern: "X-\\d+", url: "https://x/{key}" } });
+    assert.deepEqual(store.tickets, { pattern: "X-\\d+", url: "https://x/{key}" });
+  });
+
   it("records results except for open actions", () => {
     const store = makeStore();
     store.recordResult("a", "pull", "ok", "pulled");
