@@ -1,14 +1,19 @@
+import subprocess
 import unittest
+from pathlib import Path
 
 from helpers import GitTestCase, git
-from rcc.repository import Commit, PorcelainParser, RepoStatus, web_url
+from rcc.gitcmd import Git
+from rcc.repository import Commit, PorcelainParser, Repository, RepoStatus, web_url
+
+
+ALIASES = {"github-personal": "github.com", "bb": "bitbucket.corp.com"}
 
 
 class TestWebUrl(unittest.TestCase):
     def test_converts_common_remote_formats(self):
         cases = {
             "git@github.com:acme/api.git": "https://github.com/acme/api",
-            "git@github-personal:acme/api.git": "https://github-personal/acme/api",
             "ssh://git@gitlab.com/group/sub/api.git": "https://gitlab.com/group/sub/api",
             "https://github.com/acme/api.git": "https://github.com/acme/api",
             "https://user:token@bitbucket.org/acme/api": "https://bitbucket.org/acme/api",
@@ -18,8 +23,72 @@ class TestWebUrl(unittest.TestCase):
             with self.subTest(remote=remote):
                 self.assertEqual(web_url(remote), expected)
 
-    def test_unknown_format_returns_none(self):
-        self.assertIsNone(web_url("/local/path/repo.git"))
+    def test_ssh_urls_drop_user_and_port(self):
+        cases = {
+            "ssh://git@bitbucket.corp.com:7999/proj/repo.git": "https://bitbucket.corp.com/proj/repo",
+            "ssh://bitbucket.corp.com:7999/proj/repo": "https://bitbucket.corp.com/proj/repo",
+            "ssh://git-codecommit.eu-west-1.amazonaws.com/v1/repos/x": "https://git-codecommit.eu-west-1.amazonaws.com/v1/repos/x",
+            "ssh://deploy:secret@host.example.com/team/app.git/": "https://host.example.com/team/app",
+        }
+        for remote, expected in cases.items():
+            with self.subTest(remote=remote):
+                self.assertEqual(web_url(remote), expected)
+
+    def test_scp_like_remotes_accept_any_user(self):
+        cases = {
+            "org-1234@github.com:org/repo.git": "https://github.com/org/repo",
+            "me@host.example.com:/abs/repo.git": "https://host.example.com/abs/repo",
+            "host.example.com:team/repo": "https://host.example.com/team/repo",
+        }
+        for remote, expected in cases.items():
+            with self.subTest(remote=remote):
+                self.assertEqual(web_url(remote), expected)
+
+    def test_local_paths_and_file_urls_are_not_remotes(self):
+        for remote in ("/local/path/repo.git", "C:/code/x", "C:\\code\\x", "file:///srv/git/repo.git", "../up/repo", "ssh://host"):
+            with self.subTest(remote=remote):
+                self.assertIsNone(web_url(remote))
+
+    def test_dotless_ssh_hosts_are_resolved_through_the_resolver(self):
+        asked = []
+
+        def resolve(host):
+            asked.append(host)
+            return ALIASES.get(host)
+
+        cases = {
+            "git@github-personal:acme/api.git": "https://github.com/acme/api",
+            "ssh://git@bb:7999/proj/repo.git": "https://bitbucket.corp.com/proj/repo",
+            "git@unknown-alias:acme/api.git": "https://unknown-alias/acme/api",
+        }
+        for remote, expected in cases.items():
+            with self.subTest(remote=remote):
+                self.assertEqual(web_url(remote, resolve), expected)
+        self.assertEqual(asked, ["github-personal", "bb", "unknown-alias"])
+
+    def test_hosts_with_a_dot_and_http_remotes_never_reach_the_resolver(self):
+        def resolve(host):
+            raise AssertionError(f"unexpected lookup of {host}")
+
+        for remote in ("git@github.com:acme/api.git", "https://github.com/acme/api", "https://intranet/acme/api"):
+            with self.subTest(remote=remote):
+                self.assertIsNotNone(web_url(remote, resolve))
+
+
+class TestRepositoryWebUrl(unittest.TestCase):
+    def test_resolves_aliases_through_git_and_caches_per_host(self):
+        ssh_calls = []
+
+        def runner(cmd, **kwargs):
+            if cmd[0] == "ssh":
+                ssh_calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, "user git\nhostname github.com\n", "")
+            return subprocess.CompletedProcess(cmd, 0, b"git@github-personal:acme/api.git\n", b"")
+
+        repo = Repository(Path("/repo"), "api", Git(runner=runner))
+        self.assertEqual(repo.web_url(), "https://github.com/acme/api")
+        self.assertEqual(repo.web_url(), "https://github.com/acme/api")
+        self.assertEqual(len(ssh_calls), 1)
 
 
 class TestCommit(unittest.TestCase):

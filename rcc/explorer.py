@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Tuple
 
+from .gitcmd import to_lf
 from .repository import FIELD_SEP, Repository
 
 LOG_FORMAT = FIELD_SEP.join(("%H", "%h", "%s", "%an", "%ae", "%ct", "%cr", "%D", "%P"))
@@ -192,7 +193,7 @@ class Explorer:
             result = self.repo.run("show", f"{check_rev(rev)}:{path}", raw=True)
             if not result.ok:
                 raise LookupError(result.error_line)
-            content = None if "\0" in result.out[:_NUL_SNIFF_BYTES] else result.out
+            content = None if "\0" in result.out[:_NUL_SNIFF_BYTES] else to_lf(result.out)
         else:
             content = self._read_worktree(path)
         if content is None:
@@ -210,8 +211,7 @@ class Explorer:
             data = handle.read(self.MAX_FILE_BYTES + 1)
         if b"\0" in data[:_NUL_SNIFF_BYTES]:
             return None
-        # Match text-mode file reads on every OS: normalize Windows/legacy Mac newlines to LF.
-        return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        return to_lf(data.decode("utf-8", errors="replace"))
 
     def stashes(self) -> dict:
         result = self.repo.run("stash", "list", f"--format={STASH_FORMAT}")
@@ -242,8 +242,7 @@ class Explorer:
         return f"stash@{{{to_int(index, 'stash index', 0, count - 1)}}}"
 
     def _merge_diffs(self, first: dict, second: dict) -> dict:
-        patch = first["patch"] + ("\n" if first["patch"] and second["patch"] else "") + second["patch"]
-        capped = self._cap(patch)
+        capped = self._cap(first["patch"] + second["patch"])  # each patch already ends in a newline
         return {"files": first["files"] + second["files"], "patch": capped["patch"],
                 "truncated": first["truncated"] or second["truncated"] or capped["truncated"]}
 
@@ -266,7 +265,7 @@ class Explorer:
     def _diff(self, args: Tuple[str, ...]) -> dict:
         """Runs a diff-producing command twice: once for the file list, once for the patch."""
         names = self.repo.run(*self._with_flag(args, "--name-status"))
-        patch = self.repo.run(*args)
+        patch = self.repo.run(*args, raw=True)  # `git apply` rejects a patch that lost a blank context line or its CRLFs
         if not patch.ok:
             raise RuntimeError(patch.err)
         return {"files": self._parse_name_status(names.out if names.ok else ""), **self._cap(patch.out)}

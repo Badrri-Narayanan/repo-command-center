@@ -1,6 +1,8 @@
 const DAY_SECONDS = 86400;
 const RECENT_ROOTS_LIMIT = 8;
 const OPEN_PREFIX = "open_";
+const PINS_KEY = "rcc.pinsByRoot";
+const LEGACY_PINS_KEY = "rcc.pins";
 
 export const isLoaded = status => Boolean(status) && !status.loading && !status.error;
 export const trackedChanges = status => status.staged + status.unstaged + status.conflicts;
@@ -61,7 +63,7 @@ export class RepoStore {
     this.query = "";
     this.loadedAt = 0;
     this.sort = SORTS[prefs.get("rcc.sort")] ? prefs.get("rcc.sort") : "attention";
-    this.pins = new Set(prefs.get("rcc.pins", []));
+    this.pinsByRoot = this.savedPins(); // kept in memory too, so pins last the session when storage is blocked
     this.reset();
   }
 
@@ -71,6 +73,7 @@ export class RepoStore {
     this.busy = new Set();
     this.results = new Map();
     this.filter = "all";
+    this.pins = new Set(); // per root folder: loaded by applyOverview once the root is known
   }
 
   applyOverview({ root, home, depth, repos, openers }) {
@@ -80,6 +83,29 @@ export class RepoStore {
     }
     this.selected = new Set([...this.selected].filter(name => repos.includes(name)));
     this.rememberRoot(root);
+    this.loadPins(repos);
+  }
+
+  /** Pins are kept per root folder, so `api` pinned in one folder doesn't pin every `api` elsewhere. */
+  loadPins(repos) {
+    const legacy = this.prefs.get(LEGACY_PINS_KEY, null);
+    if (Array.isArray(legacy)) { // one-off: the old global list goes to the first folder loaded, where those repos exist
+      if (!Array.isArray(this.pinsByRoot[this.root])) this.pinsByRoot[this.root] = legacy.filter(name => repos.includes(name));
+      this.prefs.set(PINS_KEY, this.pinsByRoot);
+      this.prefs.set(LEGACY_PINS_KEY, null);
+    }
+    const saved = this.pinsByRoot[this.root];
+    this.pins = new Set(Array.isArray(saved) ? saved : []);
+  }
+
+  savedPins() {
+    const saved = this.prefs.get(PINS_KEY, {});
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? { ...saved } : {};
+  }
+
+  savePins() {
+    this.pinsByRoot[this.root] = [...this.pins];
+    this.prefs.set(PINS_KEY, this.pinsByRoot);
   }
 
   get(name) {
@@ -106,7 +132,7 @@ export class RepoStore {
   togglePin(name) {
     if (this.pins.has(name)) this.pins.delete(name);
     else this.pins.add(name);
-    this.prefs.set("rcc.pins", [...this.pins]);
+    this.savePins();
   }
 
   setSort(sort) {

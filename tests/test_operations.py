@@ -1,13 +1,14 @@
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from helpers import GitTestCase, git
-from rcc.gitcmd import GitResult
+from rcc.gitcmd import Git, GitResult
 from rcc.openers import Opener, OpenerRegistry
 from rcc.operations import Operations, OpResult, launch_detached
 from rcc.policy import Decision, SwitchPolicy
-from rcc.repository import RepoStatus
+from rcc.repository import Repository, RepoStatus
 
 
 class TestOpResult(unittest.TestCase):
@@ -28,6 +29,16 @@ class TestSwitchPolicy(unittest.TestCase):
         decision = policy.decide(None, RepoStatus("r", "/r", staged=1, unstaged=2))
         self.assertFalse(decision.proceed)
         self.assertIn("3 uncommitted", decision.reason)
+
+
+def translated_pull_runner(text):
+    """Real git, except that `pull` reports `text` instead of git's own (English) wording."""
+    def run(cmd, **kwargs):
+        done = subprocess.run(cmd, **kwargs)
+        if "pull" in cmd:
+            done.stdout = text.encode()
+        return done
+    return run
 
 
 class OperationsTestCase(GitTestCase):
@@ -83,6 +94,13 @@ class TestFetchAndPull(OperationsTestCase):
 
     def test_pull_when_already_up_to_date(self):
         self.assertEqual(self.ops.pull(self.repo).message, "already up to date")
+
+    def test_pull_decision_does_not_depend_on_git_wording(self):
+        french = Operations(clock=lambda: "now")
+        repo = Repository(self.path, "svc", Git(runner=translated_pull_runner("Déjà à jour.")))
+        self.assertEqual(french.pull(repo).message, "already up to date")
+        self.fx.push_upstream("svc")
+        self.assertEqual(french.pull(repo).message, "pulled main")
 
     def test_pull_skips_detached_and_untracked_branches(self):
         git(self.path, "checkout", "-q", "-b", "no-upstream")
@@ -199,8 +217,25 @@ class TestPrune(OperationsTestCase):
 
         with mock.patch.object(self.repo, "run", side_effect=refuse_keep_me):
             result = self.ops.prune_merged(self.repo)
-        self.assertEqual(result.message, "pruned 1: delete-me")
+        self.assertEqual((result.result, result.message), ("ok", "pruned 1: delete-me; could not delete 1: keep-me"))
         self.assertIn("locked", result.output)
+
+    def test_branch_checked_out_in_another_worktree_is_an_error_not_a_success(self):
+        git(self.path, "branch", "in-worktree")
+        git(self.path, "worktree", "add", "-q", str(self.fx.base / "wt"), "in-worktree")
+        result = self.ops.prune_merged(self.repo)
+        self.assertEqual(result.result, "error")
+        self.assertIn("in-worktree", result.message)
+        self.assertNotIn("pruned", result.message)
+        self.assertIn("worktree", result.output)
+        self.assertIn("in-worktree", git(self.path, "branch", "--format=%(refname:short)"))
+
+    def test_partial_prune_with_a_worktree_branch_names_what_was_left(self):
+        git(self.path, "branch", "in-worktree")
+        git(self.path, "branch", "gone")
+        git(self.path, "worktree", "add", "-q", str(self.fx.base / "wt"), "in-worktree")
+        result = self.ops.prune_merged(self.repo)
+        self.assertEqual((result.result, result.message), ("ok", "pruned 1: gone; could not delete 1: in-worktree"))
 
     def test_reports_git_error(self):
         with mock.patch.object(self.repo, "default_branch", return_value="does-not-exist"):

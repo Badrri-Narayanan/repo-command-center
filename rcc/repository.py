@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Callable, Dict, Optional
 
 from .gitcmd import Git, GitResult
 
@@ -14,15 +14,24 @@ REMOTE_PREFIX = f"refs/remotes/{REMOTE}/"
 FIELD_SEP = "\x1f"
 COMMIT_FORMAT = "%h%x1f%s%x1f%an%x1f%cr%x1f%ct"
 
-_SSH_REMOTE = re.compile(r"^(?:ssh://)?git@([^:/]+)[:/](.+?)(?:\.git)?/?$")
+_SSH_URL = re.compile(r"^ssh://(?:[^@/]+@)?(?P<host>[^@:/]+)(?::\d+)?/+(?P<path>.+?)(?:\.git)?/?$")
+# scp-like `[user@]host:path`. Without a user the host needs 2+ characters so `C:/code/x` stays a local path.
+_SCP_REMOTE = re.compile(r"^(?:[^@/:\s]+@(?P<host>[^@/\\:\s]+)|(?P<bare>[^@/\\:\s]{2,})):(?!//)/*(?P<path>.+?)(?:\.git)?/?$")
 _HTTP_REMOTE = re.compile(r"^https?://(?:[^@/]+@)?(.+?)(?:\.git)?/?$")
 
+HostResolver = Callable[[str], Optional[str]]
 
-def web_url(remote: str) -> Optional[str]:
-    """Browser URL for a remote such as git@github.com:org/repo.git (credentials are dropped)."""
-    ssh = _SSH_REMOTE.match(remote)
+
+def web_url(remote: str, resolve_host: Optional[HostResolver] = None) -> Optional[str]:
+    """Browser URL for a remote such as git@github.com:org/repo.git (credentials and ports are dropped).
+
+    A dotless SSH host is an alias from ~/.ssh/config, so `resolve_host` is asked for the real one."""
+    ssh = _SSH_URL.match(remote) or _SCP_REMOTE.match(remote)
     if ssh:
-        return f"https://{ssh.group(1)}/{ssh.group(2)}"
+        host = ssh.groupdict().get("host") or ssh.group("bare")
+        if "." not in host and resolve_host:
+            host = resolve_host(host) or host
+        return f"https://{host}/{ssh.group('path')}"
     http = _HTTP_REMOTE.match(remote)
     return f"https://{http.group(1)}" if http else None
 
@@ -171,7 +180,7 @@ class Repository:
 
     def web_url(self) -> Optional[str]:
         result = self.run("remote", "get-url", REMOTE)
-        return web_url(result.out) if result.ok else None
+        return web_url(result.out, self.git.ssh_hostname) if result.ok else None
 
     def fetched_at(self) -> Optional[int]:
         fetch_head = self.git_dir() / "FETCH_HEAD"

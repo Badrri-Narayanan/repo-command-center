@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest import mock
 
@@ -252,9 +253,71 @@ class TestStashes(ExplorerCase):
                 self.ex.stashes()
 
     def test_merge_diffs(self):
-        merged = self.ex._merge_diffs({"files": [1], "patch": "a", "truncated": False},
-                                      {"files": [2], "patch": "b", "truncated": True})
-        self.assertEqual(merged, {"files": [1, 2], "patch": "a\nb", "truncated": True})
+        merged = self.ex._merge_diffs({"files": [1], "patch": "a\n", "truncated": False},
+                                      {"files": [2], "patch": "b\n", "truncated": True})
+        self.assertEqual(merged, {"files": [1, 2], "patch": "a\nb\n", "truncated": True})
+        empty = self.ex._merge_diffs({"files": [], "patch": "", "truncated": False},
+                                     {"files": [2], "patch": "b\n", "truncated": False})
+        self.assertEqual(empty["patch"], "b\n")
+
+
+class TestPatchesApply(ExplorerCase):
+    """Copy diff hands the patch to `git apply`, so it must survive byte for byte (a blank last context line included).
+
+    Files and the patch are written as bytes: text mode would rewrite the line endings under test."""
+
+    EOL = "\n"
+
+    def setUp(self):
+        super().setUp()
+        self.write("f.txt", "a\nb\n\n")
+        self.commit_all("add f")
+
+    def write(self, name, content):
+        (self.path / name).write_bytes(content.replace("\n", self.EOL).encode())
+
+    def commit_all(self, message):
+        git(self.path, "add", "-A")
+        git(self.path, "commit", "-q", "-m", message)
+
+    def assert_applies(self, patch):
+        self.assertTrue(patch.endswith("\n"))
+        done = subprocess.run(["git", "-C", str(self.path), "apply", "--check", "-"], input=patch.encode(),
+                              capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+
+    def test_commit_patch_applies_to_its_parent(self):
+        self.write("f.txt", "a\nB\n\n")
+        self.commit_all("change f")
+        patch = self.ex.commit("HEAD")["patch"]
+        self.assertTrue(patch.endswith(f"+B{self.EOL} {self.EOL}"))  # the blank context line is still there
+        git(self.path, "checkout", "-q", "--detach", "HEAD~1")
+        self.assert_applies(patch)
+
+    def test_working_tree_patch_applies_after_discarding_the_change(self):
+        self.write("f.txt", "a\nB\n\n")
+        patch = self.ex.diff("f.txt")["patch"]
+        git(self.path, "checkout", "--", "f.txt")
+        self.assert_applies(patch)
+
+    def test_stash_patch_with_untracked_files_applies_to_a_clean_tree(self):
+        self.write("f.txt", "a\nB\n\n")
+        self.write("new.txt", "fresh\n")
+        git(self.path, "stash", "push", "-q", "--include-untracked")
+        patch = self.ex.stash(0)["patch"]
+        self.assertEqual(patch.count("diff --git"), 2)
+        self.assertNotIn("\n\ndiff --git", patch)  # no blank line injected between the two patches
+        self.assert_applies(patch)
+
+
+class TestPatchesApplyWithWindowsLineEndings(TestPatchesApply):
+    """The same round trips for files committed with CRLF, which the patch has to carry through."""
+
+    EOL = "\r\n"
+
+    def test_file_view_still_shows_lf(self):
+        self.assertEqual(self.ex.file("f.txt", "HEAD")["content"], "a\nb\n\n")
+        self.assertEqual(self.ex.file("f.txt")["content"], "a\nb\n\n")
 
 
 class TestStashOperations(ExplorerCase):

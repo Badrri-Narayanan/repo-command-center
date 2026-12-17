@@ -6,7 +6,8 @@ export function parsePatch(text) {
   const files = [];
   let file = null;
   let hunk = null;
-  for (const line of (text || "").split("\n")) {
+  for (const rawLine of (text || "").split("\n")) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine; // files with CRLF endings keep them in the patch
     if (line.startsWith("diff --git ") || line.startsWith("diff --cc ")) {
       file = newFile(line);
       files.push(file);

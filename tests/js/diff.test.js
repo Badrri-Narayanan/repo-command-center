@@ -55,6 +55,18 @@ describe("parsePatch", () => {
     assert.deepEqual(totals(files), { add: 3, del: 2 });
   });
 
+  it("keeps a trailing blank context line and adds no phantom line for the final newline", () => {
+    const [file] = parsePatch("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n \n");
+    assert.deepEqual(file.hunks[0].lines.map(l => [l.kind, l.text]), [["ctx", "a"], ["del", "b"], ["add", "B"], ["ctx", ""]]);
+    assert.equal(parsePatch("diff --git a/f b/f\n@@ -1 +1 @@\n a\n")[0].hunks[0].lines.length, 1);
+  });
+
+  it("drops the carriage returns of a CRLF file from the displayed lines", () => {
+    const [file] = parsePatch("diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n a\r\n-b\r\n+B\r\n \r\n");
+    assert.deepEqual(file.hunks[0].lines.map(l => [l.kind, l.text]), [["ctx", "a"], ["del", "b"], ["add", "B"], ["ctx", ""]]);
+    assert.deepEqual([file.add, file.del], [1, 1]);
+  });
+
   it("copes with empty input, preamble noise, combined diffs and odd hunk headers", () => {
     assert.deepEqual(parsePatch(""), []);
     assert.deepEqual(parsePatch(undefined), []);
