@@ -1,6 +1,7 @@
 """A single git repository and the status snapshot shown on its tile."""
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -16,6 +17,9 @@ COMMIT_FORMAT = "%h%x1f%s%x1f%an%x1f%cr%x1f%ct"
 PRUNE_FORMAT = ("%(refname)%1f%(objectname)%1f%(upstream:track)%1f%(worktreepath)%1f"
                 "%(committerdate:relative)%1f%(contents:subject)")
 MERGED, GONE = "merged", "gone"
+# Files git rewrites when a terminal or IDE changes what a tile shows. Per worktree, then shared by all worktrees.
+WORKTREE_STATE_FILES = ("HEAD", "index", "FETCH_HEAD", "ORIG_HEAD", "logs/HEAD")
+SHARED_STATE_FILES = ("packed-refs", "logs/refs/stash")
 
 _SSH_URL = re.compile(r"^ssh://(?:[^@/]+@)?(?P<host>[^@:/]+)(?::\d+)?/+(?P<path>.+?)(?:\.git)?/?$")
 # scp-like `[user@]host:path`. Without a user the host needs 2+ characters so `C:/code/x` stays a local path.
@@ -202,6 +206,41 @@ class Repository:
             if pointer.startswith("gitdir:"):
                 return (self.path / pointer[len("gitdir:"):].strip()).resolve()
         return dot_git
+
+    def common_dir(self) -> Path:
+        """Where refs, stashes and packed-refs live: the main repo's .git, even from a linked worktree."""
+        git_dir = self.git_dir()
+        try:
+            return (git_dir / (git_dir / "commondir").read_text().strip()).resolve()
+        except OSError:
+            return git_dir
+
+    def fingerprint(self) -> str:
+        """A short value that changes when a commit, stage, stash, switch, fetch, pull or push happens here.
+        Stats a few files under .git instead of running git, so it is cheap enough to poll."""
+        git_dir, common = self.git_dir(), self.common_dir()
+        paths = [git_dir / name for name in WORKTREE_STATE_FILES] + [common / name for name in SHARED_STATE_FILES]
+        branch = self._checked_out_branch(git_dir)
+        if branch:  # a push moves origin/<branch>, which changes the tile's ahead count
+            paths.append(common / "logs" / f"{REMOTE_PREFIX}{branch}")
+        stamps = "|".join(self._stamp(path) for path in paths)
+        return hashlib.blake2b(stamps.encode(), digest_size=8).hexdigest()
+
+    @staticmethod
+    def _checked_out_branch(git_dir: Path) -> Optional[str]:
+        try:
+            head = (git_dir / "HEAD").read_text().strip()
+        except OSError:
+            return None
+        return head[len("ref: " + LOCAL_PREFIX):] if head.startswith("ref: " + LOCAL_PREFIX) else None
+
+    @staticmethod
+    def _stamp(path: Path) -> str:
+        try:
+            stat = path.stat()
+        except OSError:
+            return "-"
+        return f"{stat.st_mtime_ns}:{stat.st_size}"
 
     def branches(self) -> dict:
         result = self.run("for-each-ref", "--sort=-committerdate",

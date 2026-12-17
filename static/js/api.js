@@ -15,6 +15,10 @@ export class ApiClient {
     return this.request(`/api/status?repo=${encodeURIComponent(name)}`);
   }
 
+  fingerprints() {
+    return this.request("/api/fingerprints");
+  }
+
   branches(name) {
     return this.request(`/api/branches?repo=${encodeURIComponent(name)}`);
   }

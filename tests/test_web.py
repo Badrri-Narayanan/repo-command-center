@@ -152,6 +152,15 @@ class TestHttpApi(unittest.TestCase):
         status, data = self.call("GET", "/api/prunable?repo=svc")
         self.assertEqual((status, data["default"], data["branches"]), (200, "main", []))
 
+    def test_fingerprints_match_the_one_each_status_was_taken_at(self):
+        status, data = self.call("GET", "/api/fingerprints")
+        self.assertEqual((status, list(data["repos"])), (200, ["svc"]))
+        fingerprint = data["repos"]["svc"]
+        self.assertEqual(self.call("GET", "/api/status?repo=svc")[1]["fingerprint"], fingerprint)
+        after_fetch = self.call("POST", "/api/op", {"op": "fetch", "repo": "svc"})[1]["status"]["fingerprint"]
+        self.assertNotEqual(after_fetch, fingerprint)
+        self.assertEqual(self.call("GET", "/api/fingerprints")[1]["repos"]["svc"], after_fetch)
+
     def test_explorer_routes(self):
         path = self.fx.root / "svc"
         (path / "README.md").write_text("changed\n")
