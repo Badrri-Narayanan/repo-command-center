@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import * as view from "../../static/js/view.js";
+import * as view from "../../rcc/ui/static/js/view.js";
 import { makeStore, repo } from "./fakes.js";
 
 const EDITORS = [{ id: "vscode", label: "VS Code", short: "VS", kind: "editor" },

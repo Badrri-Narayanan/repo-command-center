@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { concurrencyFor, confirmMessage, OperationRunner, summarize } from "../../static/js/runner.js";
+import { concurrencyFor, confirmMessage, OperationRunner, summarize } from "../../rcc/ui/static/js/runner.js";
 import { makeStore, NOW_MS, repo } from "./fakes.js";
 
 class FakeApi {

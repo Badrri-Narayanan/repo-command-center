@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { changeKey, groupChanges, parsePatch, totals } from "../../static/js/diff.js";
+import { changeKey, groupChanges, parsePatch, totals } from "../../rcc/ui/static/js/diff.js";
 
 const PATCH = `diff --git a/app.py b/app.py
 index 1..2 100644

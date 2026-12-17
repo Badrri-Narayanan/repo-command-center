@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import GitTestCase, git
-from rcc import cli
+from rcc import __version__, cli
 from rcc.commands import Command, CommandRegistry
 from rcc.web import NoFreePortError
 
@@ -20,6 +20,12 @@ class TestParseArgs(unittest.TestCase):
     def test_rejects_depth_out_of_range(self):
         with redirect_stdout(io.StringIO()), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             cli.parse_args(["--depth", "9"])
+
+    def test_version(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit) as stopped:
+            cli.parse_args(["--version"])
+        self.assertEqual((stopped.exception.code, out.getvalue().strip()), (0, f"rcc {__version__}"))
 
     def test_no_command_means_serve(self):
         args = cli.parse_args(["~/code", "--port", "9000"])

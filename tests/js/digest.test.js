@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { combineLanded, dayLabel, digestHTML, digestText, lastWorkday } from "../../static/js/digest.js";
+import { combineLanded, dayLabel, digestHTML, digestText, lastWorkday } from "../../rcc/ui/static/js/digest.js";
 import { NOW_MS, NOW_S } from "./fakes.js";
 
 const commit = (subject, overrides = {}) => ({ short: "abc1234", subject, branch: "main", author: "Ada", ts: NOW_S - 3600, ...overrides });

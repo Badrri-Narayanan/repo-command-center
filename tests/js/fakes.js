@@ -1,5 +1,5 @@
-import { RepoStore } from "../../static/js/model.js";
-import { Prefs } from "../../static/js/util.js";
+import { RepoStore } from "../../rcc/ui/static/js/model.js";
+import { Prefs } from "../../rcc/ui/static/js/util.js";
 
 export const NOW_MS = Date.UTC(2026, 0, 15, 12, 0, 0);
 export const NOW_S = NOW_MS / 1000;

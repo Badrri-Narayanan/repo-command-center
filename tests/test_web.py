@@ -12,15 +12,13 @@ from rcc.commands import Command, CommandRegistry
 from rcc.gitcmd import Git
 from rcc.openers import Opener, OpenerRegistry
 from rcc.operations import Operations
-from rcc.web import App, NoFreePortError, RequestHandler, StaticAssets, make_server
+from rcc.web import App, NoFreePortError, RequestHandler, StaticAssets, make_server, ui_files
 from rcc.workspace import Workspace
-
-APP_DIR = Path(__file__).resolve().parent.parent
 
 
 class TestStaticAssets(unittest.TestCase):
     def setUp(self):
-        self.assets = StaticAssets(APP_DIR / "static")
+        self.assets = StaticAssets(ui_files().joinpath("static"))
 
     def test_serves_js_and_css_in_subfolders(self):
         body, ctype = self.assets.find("/static/js/main.js")
@@ -33,6 +31,20 @@ class TestStaticAssets(unittest.TestCase):
                      "/static/js", "/server.py", "/static/%2e%2e/server.py", "/static/../../etc/passwd"):
             with self.subTest(path=path):
                 self.assertIsNone(self.assets.find(path))
+
+
+    def test_lists_only_scripts_and_styles_once_at_startup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "js" / "deep").mkdir(parents=True)
+            for name in ("js/a.js", "js/deep/b.js", "site.css", "notes.txt", "js/a.js.map"):
+                (root / name).write_text("x")
+            assets = StaticAssets(root)
+            self.assertEqual(sorted(assets.files), ["/static/js/a.js", "/static/js/deep/b.js", "/static/site.css"])
+            (root / "late.js").write_text("added after startup")
+            self.assertIsNone(assets.find("/static/late.js"))
+            (root / "js" / "a.js").write_text("edited")
+            self.assertEqual(assets.find("/static/js/a.js")[0], b"edited")
 
 
 class TestInvoke(unittest.TestCase):
@@ -72,7 +84,7 @@ class TestHttpApi(unittest.TestCase):
         commands = CommandRegistry([Command("hello", "Say hello", hello)])
         ops = Operations(openers=openers, launcher=lambda cmd, cwd: cls.launched.append(cmd), commands=commands)
         cls.workspace = Workspace(cls.fx.root, 1, Git())
-        cls.app = App(cls.workspace, ops, openers, APP_DIR, token="test-token")
+        cls.app = App(cls.workspace, ops, openers, token="test-token")
         cls.server, cls.port = make_server(cls.app, 0)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 

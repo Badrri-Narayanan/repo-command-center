@@ -7,7 +7,7 @@ from rcc.filters import DAY_SECONDS, FILTERS, RepoFilter
 from rcc.repository import RepoStatus
 
 NOW = 1_800_000_000
-MODEL_JS = Path(__file__).resolve().parent.parent / "static" / "js" / "model.js"
+MODEL_JS = Path(__file__).resolve().parent.parent / "rcc" / "ui" / "static" / "js" / "model.js"
 UI_ONLY_FILTERS = {"all", "selected", "pinned"}
 
 

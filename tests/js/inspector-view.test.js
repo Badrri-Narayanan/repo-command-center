@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import * as iv from "../../static/js/inspector-view.js";
+import * as iv from "../../rcc/ui/static/js/inspector-view.js";
 import { repo } from "./fakes.js";
 
 const PATCH = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-<old>\n+<new>\n";

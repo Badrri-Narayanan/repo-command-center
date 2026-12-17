@@ -27,7 +27,6 @@ try:
 except ImportError as missing:  # pragma: no cover
     raise unittest.SkipTest("Playwright is not installed") from missing
 
-APP_DIR = Path(__file__).resolve().parents[2]
 TIMEOUT_MS = 10_000
 
 # Surfaces Content-Security-Policy violations as console errors, so the error check below catches them
@@ -103,7 +102,7 @@ class SmokeTest(unittest.TestCase):
         openers = OpenerRegistry([Opener("tool", "Tool", "T", "editor", ("tool", "{path}"))])
         commands = CommandRegistry([Command("check", "Check", (sys.executable, "-c", CHECK))])
         operations = Operations(openers=openers, launcher=lambda cmd, cwd: self.launched.append(cmd), commands=commands)
-        app = App(Workspace(self.fx.root, 1, Git()), operations, openers, APP_DIR)
+        app = App(Workspace(self.fx.root, 1, Git()), operations, openers)
         server, port = make_server(app, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
