@@ -1,6 +1,7 @@
 import { HelpDialog } from "./help.js";
 import { Inspector } from "./inspector.js";
 import { Popover } from "./popover.js";
+import { PruneDialog } from "./prune.js";
 import { OperationRunner } from "./runner.js";
 import { esc, homeRelative } from "./util.js";
 import * as view from "./view.js";
@@ -26,11 +27,14 @@ export class Dashboard {
       notify: message => this.toast(message),
     });
     this.inspector = new Inspector(this.els.inspector, { api, store, runner: this.runner });
+    this.pruneDialog = new PruneDialog(this.els.prune, { api, store, runner: this.runner });
+    this.undoable = new Map();
+    this.undoSeq = 0;
   }
 
   findElements(doc) {
     const ids = ["grid", "chips", "q", "sort", "selAll", "selCount", "bulk", "root", "refreshAll", "fetchAll",
-      "popover", "toast", "logList", "logLast", "help", "helpBtn", "helpAgain", "inspector"];
+      "popover", "toast", "logList", "logLast", "help", "helpBtn", "helpAgain", "inspector", "prune"];
     return Object.fromEntries(ids.map(id => [id, doc.getElementById(id)]));
   }
 
@@ -39,6 +43,7 @@ export class Dashboard {
     this.bindEvents();
     this.help.bind();
     this.inspector.bind();
+    this.pruneDialog.bind();
     this.help.openOnFirstVisit();
     this.reload();
   }
@@ -81,10 +86,27 @@ export class Dashboard {
   log(entry) {
     const item = this.doc.createElement("li");
     item.className = entry.kind;
-    item.innerHTML = view.logEntryHTML(entry, this.store.opLabel(entry.op), new Date().toLocaleTimeString());
+    item.innerHTML = view.logEntryHTML(entry, this.store.opLabel(entry.op), new Date().toLocaleTimeString(), this.undoIdFor(entry));
     this.els.logList.prepend(item);
     while (this.els.logList.children.length > LOG_LIMIT) this.els.logList.lastChild.remove();
     this.els.logLast.textContent = `— ${entry.name}: ${entry.message}`;
+  }
+
+  /** A prune that deleted something can be undone from its log entry. */
+  undoIdFor(entry) {
+    const deleted = entry.op === "prune" ? entry.data?.deleted : null;
+    if (!deleted?.length) return null;
+    const id = ++this.undoSeq;
+    this.undoable.set(String(id), { name: entry.name, branches: deleted });
+    return id;
+  }
+
+  undo(button) {
+    const target = this.undoable.get(button.dataset.undo);
+    if (!target) return;
+    this.undoable.delete(button.dataset.undo);
+    button.disabled = true;
+    this.run("restore_branches", [target.name], { branches: target.branches });
   }
 
   toast(message) {
@@ -132,8 +154,9 @@ export class Dashboard {
     const item = event.target.closest("button");
     if (!item) return;
     this.popover.close();
-    const { op, copy, url, inspect } = item.dataset;
+    const { op, copy, url, inspect, prune } = item.dataset;
     if (inspect) return this.inspect(names[0], inspect);
+    if (prune) return this.pruneDialog.open(names);
     if (op === "refresh") return this.runner.refresh(names[0]);
     if (op) return this.run(op, names);
     if (copy) await this.copyPath(status.path);
@@ -198,6 +221,10 @@ export class Dashboard {
     els.root.addEventListener("click", event => this.showRootPicker(event.currentTarget));
     els.bulk.addEventListener("click", event => this.onBulkClick(event));
     els.helpBtn.addEventListener("click", () => this.openHelp());
+    els.logList.addEventListener("click", event => {
+      const button = event.target.closest("[data-undo]");
+      if (button) this.undo(button);
+    });
     this.doc.addEventListener("click", event => this.closePopoverOnOutsideClick(event));
     this.doc.addEventListener("keydown", event => this.onKey(event));
     window.addEventListener("focus", () => { if (store.needsRefresh(REFRESH_ON_FOCUS_AFTER_MS)) this.reload(); });
@@ -272,7 +299,7 @@ export class Dashboard {
   }
 
   onKey(event) {
-    if (this.help.isOpen || this.inspector.isOpen) return;
+    if (this.help.isOpen || this.inspector.isOpen || this.pruneDialog.isOpen) return;
     const typing = event.target.matches("input, select, textarea");
     if (event.key === "Escape") return this.onEscape(event, typing);
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;

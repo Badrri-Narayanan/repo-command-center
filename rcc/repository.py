@@ -13,6 +13,9 @@ LOCAL_PREFIX = "refs/heads/"
 REMOTE_PREFIX = f"refs/remotes/{REMOTE}/"
 FIELD_SEP = "\x1f"
 COMMIT_FORMAT = "%h%x1f%s%x1f%an%x1f%cr%x1f%ct"
+PRUNE_FORMAT = ("%(refname)%1f%(objectname)%1f%(upstream:track)%1f%(worktreepath)%1f"
+                "%(committerdate:relative)%1f%(contents:subject)")
+MERGED, GONE = "merged", "gone"
 
 _SSH_URL = re.compile(r"^ssh://(?:[^@/]+@)?(?P<host>[^@:/]+)(?::\d+)?/+(?P<path>.+?)(?:\.git)?/?$")
 # scp-like `[user@]host:path`. Without a user the host needs 2+ characters so `C:/code/x` stays a local path.
@@ -209,6 +212,32 @@ class Repository:
         for line in result.out.splitlines():
             self._add_branch(found, *line.split(FIELD_SEP))
         return {"current": self.current_branch(), "branches": list(found.values())}
+
+    def prunable_branches(self) -> dict:
+        """Local branches that are safe to delete: merged into the default branch, or whose upstream was
+        deleted on the remote ("gone", which is how squash- and rebase-merged branches look after a fetch).
+        Never the default branch, the current branch, or one checked out in any worktree."""
+        default = self.default_branch()
+        result = self.run("for-each-ref", f"--format={PRUNE_FORMAT}", LOCAL_PREFIX)
+        if not result.ok:
+            raise RuntimeError(result.err)
+        merged = set(self.run("branch", "--merged", default, "--format=%(refname)").out.splitlines())
+        keep = {default, self.current_branch()}
+        has_default = self.has_ref(LOCAL_PREFIX + default)
+        branches = []
+        for line in result.out.splitlines():
+            ref, sha, track, worktree, rel, subject = line.split(FIELD_SEP, 5)
+            name = ref[len(LOCAL_PREFIX):]
+            reason = MERGED if ref in merged else GONE if track == "[gone]" else None
+            if reason and name not in keep and not worktree:
+                unmerged = self._count(f"{LOCAL_PREFIX}{default}..{sha}") if has_default and reason == GONE else 0
+                branches.append({"name": name, "sha": sha, "reason": reason, "unmerged": unmerged,
+                                 "rel": rel, "subject": subject})
+        return {"default": default, "branches": branches, "fetchedAt": self.fetched_at()}
+
+    def _count(self, revision_range: str) -> int:
+        result = self.run("rev-list", "--count", revision_range)
+        return int(result.out) if result.ok else 0
 
     @staticmethod
     def _add_branch(found: Dict[str, dict], ref: str, rel: str):

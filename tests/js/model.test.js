@@ -232,6 +232,8 @@ describe("RepoStore", () => {
     const store = makeStore([], { openers: [{ id: "vscode", label: "VS Code" }] });
     assert.equal(store.opLabel("sync"), "Morning sync");
     assert.equal(store.opLabel("update_default"), "Update default branch");
+    assert.equal(store.opLabel("prune"), "Prune branches");
+    assert.equal(store.opLabel("restore_branches"), "Restore branches");
     assert.equal(store.opLabel("open_vscode"), "Open in VS Code");
     assert.equal(store.opLabel("open_zed"), "Open in zed");
     assert.equal(store.opLabel("custom"), "custom");

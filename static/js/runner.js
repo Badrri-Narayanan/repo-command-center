@@ -1,6 +1,6 @@
 import { runPool } from "./util.js";
 
-export const CONFIRM_OPS = new Set(["stash", "stash_pop", "stash_drop", "prune_merged"]);
+export const CONFIRM_OPS = new Set(["stash", "stash_pop", "stash_drop"]);
 const STATUS_CONCURRENCY = 10;
 const OP_CONCURRENCY = 6;
 const OPEN_CONCURRENCY = 2;
@@ -20,6 +20,7 @@ export const summarize = (label, tally) =>
  * Loads statuses and runs operations through the API, a few repos at a time, keeping the store current.
  * hooks.changed(name?) asks the UI to redraw one tile (or everything), hooks.logged(entry) adds to the
  * activity log, hooks.confirm(message) gates destructive ops, hooks.notify(message) shows a summary.
+ * `extra` is sent with every repo's request; pass a function of the repo name for per-repo values.
  */
 export class OperationRunner {
   constructor(api, store, hooks = {}) {
@@ -50,7 +51,8 @@ export class OperationRunner {
     const targets = names.filter(name => !this.store.busy.has(name));
     if (!targets.length || !this.confirmed(op, targets)) return null;
     const tally = { ok: 0, skipped: 0, error: 0 };
-    await runPool(targets, concurrencyFor(op), name => this.runOne(op, name, extra, tally));
+    const extraFor = typeof extra === "function" ? extra : () => extra;
+    await runPool(targets, concurrencyFor(op), name => this.runOne(op, name, extraFor(name), tally));
     if (targets.length > 1 || tally.error) this.hooks.notify(summarize(this.store.opLabel(op), tally));
     return tally;
   }
@@ -64,7 +66,7 @@ export class OperationRunner {
     const outcome = await this.call(op, name, extra);
     tally[outcome.result] += 1;
     this.store.recordResult(name, op, outcome.result, outcome.message);
-    this.hooks.logged({ name, op, kind: outcome.result, message: outcome.message, output: outcome.output });
+    this.hooks.logged({ name, op, kind: outcome.result, message: outcome.message, output: outcome.output, data: outcome.data });
     this.setBusy(name, false);
   }
 

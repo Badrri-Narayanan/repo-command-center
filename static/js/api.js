@@ -19,6 +19,10 @@ export class ApiClient {
     return this.request(`/api/branches?repo=${encodeURIComponent(name)}`);
   }
 
+  prunable(name) {
+    return this.request(`/api/prunable?repo=${encodeURIComponent(name)}`);
+  }
+
   /** Read-only repo views: log, commit, changes, diff, file, stashes, stash, tags. */
   explore(view, name, params = {}) {
     const query = new URLSearchParams({ repo: name });

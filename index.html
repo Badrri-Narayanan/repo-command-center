@@ -105,7 +105,7 @@
       <tr><td><b>Branch ▾</b></td><td>Searchable list of local and remote branches, newest first. ● marks the current branch. Picking a remote-only branch creates a local tracking branch.</td></tr>
       <tr><td><b>VS / Cu / IJ</b></td><td>Open in VS Code / Cursor / IntelliJ IDEA. Only editors installed on this machine are shown. Add others (Sublime, PyCharm, Zed…) in <code>~/.repo-command-center.json</code>; see the README.</td></tr>
       <tr><td><b>GH / GL / BB</b></td><td>Open the repo on GitHub / GitLab / Bitbucket (from the <code>origin</code> remote).</td></tr>
-      <tr><td><b>⋯</b></td><td><i>Update main</i> (fast-forward the default branch without leaving yours), Stash (incl. untracked), Pop stash, Prune merged branches, every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status.</td></tr>
+      <tr><td><b>⋯</b></td><td><i>Update main</i> (fast-forward the default branch without leaving yours), Stash (incl. untracked), Pop stash, Prune branches (with a preview), every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status.</td></tr>
       <tr><td><b>Log</b></td><td>Opens the read-only <b>inspector</b> for the repo (see below).</td></tr>
       <tr><td><b>☆</b></td><td>Pin a repo so it always sorts to the top (remembered in this browser).</td></tr>
     </table>
@@ -118,7 +118,7 @@
       <tr><td><b>Tags</b></td><td>Newest first, annotated or lightweight, with the tagged commit's diff. The most recent tag reachable from HEAD is marked.</td></tr>
     </table>
     <div class="tip">Badges are shortcuts: <span class="badge behind">↓ 3</span> opens incoming commits, <span class="badge ahead">↑ 2</span> unpushed ones, <span class="badge dirty">± 4</span> the changes, <span class="badge stash">⧉ 1</span> the stashes. In the inspector, <kbd>j</kbd>/<kbd>k</kbd> move through the list, <kbd>/</kbd> jumps to search and <kbd>1</kbd>–<kbd>4</kbd> switch tabs.</div>
-    <div class="tip warn"><b>Prune merged branches</b> deletes local branches already merged into the default branch, using <code>git branch -d</code>, which refuses unmerged work. Squash-merged branches aren't detected.</div>
+    <div class="tip warn"><b>Prune branches…</b> first shows what it would delete: local branches merged into the default branch, and branches whose remote branch was deleted (how squash- and rebase-merged branches look after a fetch). Untick any you want to keep. <b>Fetch first</b> to catch recently deleted remote branches. The current branch, the default branch and branches open in another worktree are never listed. Each prune can be undone with <b>Undo</b> in the activity log.</div>
   </section>
 
   <section data-panel="bulk" hidden>
@@ -181,6 +181,19 @@
     <section class="idetail" id="inspDetail"></section>
   </div>
   <div class="itoast" id="inspToast" hidden></div>
+</dialog>
+
+<dialog id="prune" class="prune" aria-labelledby="pruneTitle">
+  <div class="hhead">
+    <h2 id="pruneTitle">Prune local branches</h2>
+    <button class="btn" data-fetch title="git fetch --all --prune, then look again">⇣ Fetch first</button>
+    <button class="btn" data-close>Close <kbd>Esc</kbd></button>
+  </div>
+  <p class="pintro"><b>Merged</b> branches are fully merged into the default branch and are deleted with <code>git branch -d</code>.
+    <b>Remote deleted</b> branches lost their upstream on the remote, as after a squash or rebase merge, and are deleted with <code>git branch -D</code>.
+    Untick anything you want to keep. Every deletion can be undone from the activity log.</p>
+  <div class="pbody" id="pruneBody"></div>
+  <div class="hfoot"><span class="spacer"></span><button class="btn danger" id="pruneGo" disabled>Delete 0 branches</button></div>
 </dialog>
 
 <details id="log">

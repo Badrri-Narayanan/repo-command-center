@@ -88,7 +88,7 @@ describe("OperationRunner", () => {
     assert.deepEqual(tally, { ok: 1, skipped: 0, error: 0 });
     assert.equal(store.get("b").behind, 0);
     assert.deepEqual(store.results.get("b"), { op: "pull", kind: "ok", message: "pull done" });
-    assert.deepEqual(events.logged[0], { name: "b", op: "pull", kind: "ok", message: "pull done", output: "out" });
+    assert.deepEqual(events.logged[0], { name: "b", op: "pull", kind: "ok", message: "pull done", output: "out", data: undefined });
     assert.equal(store.busy.size, 0);
     assert.deepEqual(events.notify, []);
   });
@@ -100,6 +100,16 @@ describe("OperationRunner", () => {
     assert.deepEqual(tally, { ok: 1, skipped: 1, error: 0 });
     assert.deepEqual(api.calls.map(c => c.extra), [{ branch: "dev" }, { branch: "dev" }]);
     assert.deepEqual(events.notify, ["Checkout: 1 ok · 1 skipped · 0 failed"]);
+  });
+
+  it("sends per-repo extras and logs the data an op returns", async () => {
+    api.opResults.a = { result: "ok", message: "deleted 1: x", data: { deleted: [{ name: "x", sha: "abc1" }] } };
+    const { events, hooks } = hookRecorder();
+    const picks = { a: ["x"], b: ["y", "z"] };
+    await new OperationRunner(api, store, hooks).run("prune", ["a", "b"], name => ({ branches: picks[name] }));
+    assert.deepEqual(api.calls.map(c => [c.name, c.extra]), [["a", { branches: ["x"] }], ["b", { branches: ["y", "z"] }]]);
+    assert.deepEqual(events.logged.find(e => e.name === "a").data, { deleted: [{ name: "x", sha: "abc1" }] });
+    assert.deepEqual(events.confirm, []);
   });
 
   it("turns API failures into error results and always notifies on errors", async () => {
@@ -120,7 +130,7 @@ describe("OperationRunner", () => {
 
   it("asks before destructive ops and respects a no", async () => {
     const { events, hooks } = hookRecorder({ confirm: () => false });
-    const result = await new OperationRunner(api, store, hooks).run("prune_merged", ["a"]);
+    const result = await new OperationRunner(api, store, hooks).run("stash_drop", ["a"]);
     assert.equal(result, null);
     assert.deepEqual(api.calls, []);
     assert.deepEqual(events.logged, []);

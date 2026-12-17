@@ -149,6 +149,8 @@ class TestHttpApi(unittest.TestCase):
         self.assertEqual((status, data["branch"], data["default"]), (200, "main", "main"))
         status, data = self.call("GET", "/api/branches?repo=svc")
         self.assertEqual((status, data["current"]), (200, "main"))
+        status, data = self.call("GET", "/api/prunable?repo=svc")
+        self.assertEqual((status, data["default"], data["branches"]), (200, "main", []))
 
     def test_explorer_routes(self):
         path = self.fx.root / "svc"

@@ -145,7 +145,8 @@ describe("page fragments", () => {
     const bulk = view.moreMenuHTML(EDITORS, null);
     assert.match(bulk, /data-op="update_default"><span>Update default branch</);
     assert.doesNotMatch(bulk, /Copy path|Refresh status/);
-    assert.match(bulk, /data-op="prune_merged"/);
+    assert.match(bulk, /data-prune="1"><span>Prune branches…/);
+    assert.doesNotMatch(bulk, /prune_merged/);
     assert.doesNotMatch(view.moreMenuHTML([], repo("x", { web: null })), /data-url/);
   });
 
@@ -162,6 +163,7 @@ describe("page fragments", () => {
     const html = view.logEntryHTML(entry, "Pull", "10:00:00");
     assert.match(html, /<b>svc<\/b><span class="op">Pull<\/span><span class="msg">pulled main/);
     assert.match(html, /Fast-forward &lt;x&gt;/);
-    assert.doesNotMatch(view.logEntryHTML({ ...entry, output: "" }, "Pull", "t"), /details/);
+    assert.doesNotMatch(view.logEntryHTML({ ...entry, output: "" }, "Pull", "t"), /details|data-undo/);
+    assert.match(view.logEntryHTML(entry, "Prune branches", "t", 7), /<button class="btn" data-undo="7"/);
   });
 });

@@ -80,6 +80,9 @@ class App:
     def branches(self, name: str) -> dict:
         return self.workspace.resolve(name).branches()
 
+    def prunable(self, name: str) -> dict:
+        return self.workspace.resolve(name).prunable_branches()
+
     def explore(self, name: str) -> Explorer:
         return Explorer(self.workspace.resolve(name))
 
@@ -133,6 +136,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             "/api/repos": self.app.overview,
             "/api/status": lambda: self.app.status(repo),
             "/api/branches": lambda: self.app.branches(repo),
+            "/api/prunable": lambda: self.app.prunable(repo),
             "/api/log": lambda: explore(repo).log(arg("range", "head"), arg("q"), arg("skip", "0"), arg("limit") or None,
                                                 arg("author")),
             "/api/authors": lambda: explore(repo).authors(arg("range", "head")),

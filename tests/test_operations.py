@@ -20,6 +20,7 @@ class TestOpResult(unittest.TestCase):
         self.assertTrue(OpResult.ok("m").succeeded)
         self.assertFalse(OpResult.skipped("m").succeeded)
         self.assertEqual(OpResult.error("m").to_dict(), {"result": "error", "message": "m", "output": ""})
+        self.assertEqual(OpResult("ok", "m", data={"x": 1}).to_dict()["data"], {"x": 1})
 
 
 class TestSwitchPolicy(unittest.TestCase):
@@ -292,18 +293,35 @@ class TestStash(OperationsTestCase):
 
 
 class TestPrune(OperationsTestCase):
-    def test_deletes_only_merged_branches(self):
+    def local_branches(self):
+        return sorted(git(self.path, "branch", "--format=%(refname:short)").split())
+
+    def test_deletes_the_chosen_merged_and_gone_branches_and_returns_what_undo_needs(self):
         git(self.path, "branch", "merged-a")
         git(self.path, "branch", "merged-b")
+        self.fx.gone_branch(self.path, "squashed")
+        shas = {name: git(self.path, "rev-parse", name) for name in ("merged-a", "squashed")}
+        result = self.ops.prune(self.repo, {"branches": ["merged-a", "squashed"]})
+        self.assertEqual((result.result, result.message), ("ok", "deleted 2: merged-a, squashed"))
+        self.assertEqual(result.data, {"deleted": [{"name": n, "sha": shas[n]} for n in ("merged-a", "squashed")]})
+        self.assertEqual(self.local_branches(), ["main", "merged-b"])
+
+    def test_never_deletes_a_branch_that_is_not_prunable_now(self):
         git(self.path, "checkout", "-q", "-b", "unmerged")
         self.fx.commit(self.path, "wip", "wip.txt")
         git(self.path, "checkout", "-q", "main")
-        self.assertEqual(self.ops.prune_merged(self.repo).message, "pruned 2: merged-a, merged-b")
-        self.assertEqual(sorted(git(self.path, "branch", "--format=%(refname:short)").split()), ["main", "unmerged"])
+        git(self.path, "branch", "merged")
+        result = self.ops.prune(self.repo, {"branches": ["unmerged", "main", "merged", "missing"]})
+        self.assertEqual(result.message, "deleted 1: merged; kept unmerged, main, missing (no longer prunable)")
+        self.assertEqual(self.local_branches(), ["main", "unmerged"])
+        result = self.ops.prune(self.repo, {"branches": ["unmerged"]})
+        self.assertEqual((result.result, result.message), ("skipped", "skipped: nothing to prune (unmerged no longer prunable)"))
+        self.assertEqual(self.ops.prune(self.repo, {"branches": []}).message, "skipped: nothing to prune")
 
-    def test_keeps_current_branch(self):
-        git(self.path, "checkout", "-q", "-b", "current-merged")
-        self.assertEqual(self.ops.prune_merged(self.repo).message, "no merged branches to prune")
+    def test_rejects_a_malformed_request(self):
+        for body in ({}, {"branches": "merged"}, {"branches": [1]}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.ops.prune(self.repo, body)
 
     def test_reports_branches_git_refused(self):
         git(self.path, "branch", "keep-me")
@@ -311,35 +329,43 @@ class TestPrune(OperationsTestCase):
         real_run = self.repo.run
 
         def refuse_keep_me(*args):
-            if args[:3] == ("branch", "-d", "keep-me"):
+            if args[:2] == ("branch", "-d") and args[-1] == "keep-me":
                 return GitResult(1, "", "error: branch 'keep-me' is locked")
             return real_run(*args)
 
         with mock.patch.object(self.repo, "run", side_effect=refuse_keep_me):
-            result = self.ops.prune_merged(self.repo)
-        self.assertEqual((result.result, result.message), ("ok", "pruned 1: delete-me; could not delete 1: keep-me"))
-        self.assertIn("locked", result.output)
+            result = self.ops.prune(self.repo, {"branches": ["keep-me", "delete-me"]})
+            self.assertEqual((result.result, result.message), ("ok", "deleted 1: delete-me; could not delete keep-me"))
+            self.assertIn("locked", result.output)
+            failed = self.ops.prune(self.repo, {"branches": ["keep-me"]})
+        self.assertEqual((failed.result, failed.message, failed.data), ("error", "error: branch 'keep-me' is locked", None))
 
-    def test_branch_checked_out_in_another_worktree_is_an_error_not_a_success(self):
-        git(self.path, "branch", "in-worktree")
-        git(self.path, "worktree", "add", "-q", str(self.fx.base / "wt"), "in-worktree")
-        result = self.ops.prune_merged(self.repo)
-        self.assertEqual(result.result, "error")
-        self.assertIn("in-worktree", result.message)
-        self.assertNotIn("pruned", result.message)
-        self.assertIn("worktree", result.output)
-        self.assertIn("in-worktree", git(self.path, "branch", "--format=%(refname:short)"))
+    def test_undo_recreates_the_deleted_branches(self):
+        git(self.path, "branch", "merged")
+        self.fx.gone_branch(self.path, "squashed")
+        before = {n: git(self.path, "rev-parse", n) for n in ("merged", "squashed")}
+        deleted = self.ops.prune(self.repo, {"branches": ["merged", "squashed"]}).data
+        result = self.ops.restore_branches(self.repo, {"branches": deleted["deleted"]})
+        self.assertEqual((result.result, result.message), ("ok", "restored 2: merged, squashed"))
+        self.assertEqual({n: git(self.path, "rev-parse", n) for n in before}, before)
 
-    def test_partial_prune_with_a_worktree_branch_names_what_was_left(self):
-        git(self.path, "branch", "in-worktree")
-        git(self.path, "branch", "gone")
-        git(self.path, "worktree", "add", "-q", str(self.fx.base / "wt"), "in-worktree")
-        result = self.ops.prune_merged(self.repo)
-        self.assertEqual((result.result, result.message), ("ok", "pruned 1: gone; could not delete 1: in-worktree"))
+    def test_undo_reports_branches_that_already_exist_again(self):
+        sha = git(self.path, "rev-parse", "HEAD")
+        result = self.ops.restore_branches(self.repo, {"branches": [{"name": "fresh", "sha": sha}, {"name": "main", "sha": sha}]})
+        self.assertEqual((result.result, result.message), ("ok", "restored 1: fresh; could not restore main"))
+        result = self.ops.restore_branches(self.repo, {"branches": [{"name": "main", "sha": sha}]})
+        self.assertEqual((result.result, result.message), ("error", "could not restore main"))
+        self.assertIn("already exists", result.output)
 
-    def test_reports_git_error(self):
-        with mock.patch.object(self.repo, "default_branch", return_value="does-not-exist"):
-            self.assertEqual(self.ops.prune_merged(self.repo).result, "error")
+    def test_undo_validates_everything_before_changing_anything(self):
+        sha = git(self.path, "rev-parse", "HEAD")
+        bad = ({}, {"branches": []}, {"branches": ["x"]},
+               {"branches": [{"name": "ok", "sha": sha}, {"name": "-D", "sha": sha}]},
+               {"branches": [{"name": "ok", "sha": "--force"}]})
+        for body in bad:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.ops.restore_branches(self.repo, body)
+        self.assertEqual(self.local_branches(), ["main"])
 
 
 if __name__ == "__main__":

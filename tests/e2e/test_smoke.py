@@ -218,6 +218,34 @@ class SmokeTest(unittest.TestCase):
         expect(self.tile("alpha").locator(".branch.other")).to_contain_text("feat/y")
         self.assertEqual(git(alpha, "rev-parse", "main"), git(alpha, "rev-parse", "origin/main"))
 
+    def test_prune_previews_deletes_only_ticked_branches_and_undoes(self):
+        alpha = self.fx.root / "alpha"
+        git(alpha, "branch", "done")
+        git(alpha, "branch", "keep")
+        self.fx.gone_branch(alpha, "squashed")
+        squashed = git(alpha, "rev-parse", "squashed")
+        self.open()
+        self.tile("alpha").locator('[data-act="more"]').click()
+        self.page.locator("#popover [data-prune]").click()
+
+        dialog = self.page.locator("#prune")
+        expect(dialog.locator(".prow")).to_have_count(3)
+        expect(dialog.locator(".prow", has_text="squashed")).to_contain_text("remote deleted")
+        expect(dialog.locator(".prow", has_text="squashed")).to_contain_text("1 commit(s) not on main")
+        dialog.locator('.pchk[data-branch="keep"]').uncheck()
+        expect(dialog.locator("#pruneGo")).to_have_text("Delete 2 branches")
+        dialog.locator("#pruneGo").click()
+
+        expect(dialog).to_be_hidden()
+        expect(self.tile("alpha").locator(".result.ok")).to_contain_text("deleted 2: done, squashed")
+        self.assertEqual(git(alpha, "branch", "--format=%(refname:short)").split(), ["keep", "main"])
+
+        self.page.locator("#log > summary").click()
+        self.page.locator("#logList [data-undo]").click()
+        expect(self.page.locator("#logList li.ok").first).to_contain_text("restored 2: done, squashed")
+        expect(self.page.locator("#logList [data-undo]")).to_be_disabled()
+        self.assertEqual(git(alpha, "rev-parse", "squashed"), squashed)
+
     def test_more_menu_opens_the_repo_with_an_installed_tool(self):
         self.open()
         self.tile("beta").locator('[data-act="more"]').click()
