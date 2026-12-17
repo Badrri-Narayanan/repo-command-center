@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from .commands import Command, CommandRegistry, CommandRunner
 from .explorer import Explorer, check_rev
 from .gitcmd import GitResult
 from .openers import Opener, OpenerRegistry
@@ -16,6 +17,7 @@ from .repository import GONE, LOCAL_PREFIX, REMOTE, REMOTE_PREFIX, Repository, R
 
 OK, SKIPPED, ERROR = "ok", "skipped", "error"
 OPEN_PREFIX = "open_"
+COMMAND_PREFIX = "cmd_"
 
 Action = Callable[[Repository, dict], "OpResult"]
 
@@ -68,9 +70,12 @@ def _timestamp() -> str:
 class Operations:
     def __init__(self, policy: Optional[SwitchPolicy] = None, openers: Optional[OpenerRegistry] = None,
                  launcher: Callable[[List[str], Path], None] = launch_detached,
-                 clock: Callable[[], str] = _timestamp):
+                 clock: Callable[[], str] = _timestamp, commands: Optional[CommandRegistry] = None,
+                 command_runner: Optional[CommandRunner] = None):
         self.policy = policy or SwitchPolicy()
         self.openers = openers or OpenerRegistry()
+        self.commands = commands or CommandRegistry()
+        self._command_runner = command_runner or CommandRunner()
         self._launch = launcher
         self._clock = clock
         self._actions: Dict[str, Action] = {
@@ -81,7 +86,8 @@ class Operations:
         }
 
     def names(self) -> List[str]:
-        return [*self._actions, *(OPEN_PREFIX + o.id for o in self.openers)]
+        return [*self._actions, *(OPEN_PREFIX + o.id for o in self.openers),
+                *(COMMAND_PREFIX + c.id for c in self.commands)]
 
     def lookup(self, name) -> Action:
         if name in self._actions:
@@ -89,11 +95,19 @@ class Operations:
         opener = self._opener_for(name)
         if opener:
             return lambda repo, _body: self.open(repo, opener)
+        command = self._command_for(name)
+        if command:
+            return lambda repo, _body: self.run_command(repo, command)
         raise ValueError(f"unknown op: {name}")
 
     def _opener_for(self, name) -> Optional[Opener]:
         if isinstance(name, str) and name.startswith(OPEN_PREFIX):
             return self.openers.get(name[len(OPEN_PREFIX):])
+        return None
+
+    def _command_for(self, name) -> Optional[Command]:
+        if isinstance(name, str) and name.startswith(COMMAND_PREFIX):
+            return self.commands.get(name[len(COMMAND_PREFIX):])
         return None
 
     def fetch(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
@@ -270,3 +284,12 @@ class Operations:
     def open(self, repo: Repository, opener: Opener) -> OpResult:
         self._launch(opener.command_for(repo.path), repo.path)
         return OpResult.ok(f"opened in {opener.label}")
+
+    def run_command(self, repo: Repository, command: Command) -> OpResult:
+        done = self._command_runner.run(command, repo.path)
+        took = f"{done.seconds:.0f}s"
+        if done.timed_out:
+            return OpResult.error(f"timed out after {command.timeout}s", done.output)
+        if done.ok:
+            return OpResult.ok(f"exit 0 after {took}", done.output)
+        return OpResult.error(f"failed: exit {done.code} after {took}", done.output)

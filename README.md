@@ -161,7 +161,8 @@ Each tile also shows the last commit (message, author, age) and **when the repo 
 - **Open in** VS Code, Cursor, IntelliJ, plus your file manager and terminal (only installed tools are shown)
 - **GH / GL / BB:** open the repo on GitHub, GitLab or Bitbucket, with links to PRs/MRs, CI, and *open a PR for this branch*
 - **Log:** open the inspector (history, changes, stashes, tags; see below)
-- **⋯ menu:** update the default branch in place, stash (incl. untracked), pop stash, prune branches, inspector tabs, copy path, refresh
+- **⋯ menu:** update the default branch in place, stash (incl. untracked), pop stash, prune branches, your own
+  commands (see [Your own commands](#your-own-commands)), inspector tabs, copy path, refresh
 
 ### Pruning branches
 
@@ -237,6 +238,7 @@ Select repos with checkboxes, **All visible**, or the `a` key, then run:
 | **→ Default branch** | Switch every selected repo to its own default branch |
 | **Checkout…** | Switch every selected repo to a named branch (repos without it are skipped) |
 | **Fetch / Update default / Stash / Pop / Prune / Open** | Under the bulk bar and **More ▾** |
+| **Run *your command*** | In **More ▾**: runs one of [your own commands](#your-own-commands) in every selected repo, two at a time |
 
 Up to 6 repos run in parallel, each with its own spinner and result line (ok / skipped with reason /
 failed). A summary toast shows totals, and the **Activity log** keeps the full git output.
@@ -290,6 +292,30 @@ Add, relabel or hide tools in `~/.repo-command-center.json`:
 - `"kind": "editor"` (default for new tools) adds a button on every tile; `"kind": "system"` lists it only in the ⋯ menu.
 - `"cmd": null` hides a built-in tool.
 
+### Your own commands
+
+Run your test suite, build or linter in one repo or across a selection, from the same config file:
+
+```json
+{
+  "commands": [
+    { "id": "test", "label": "Gradle test", "cmd": ["./gradlew", "test"], "timeout": 600 },
+    { "id": "lint", "label": "ESLint",      "cmd": ["npx", "eslint", "."] },
+    { "id": "ci",   "label": "make ci",     "cmd": ["make", "-C", "{path}", "ci"] }
+  ]
+}
+```
+
+- They appear as **Run *label*** in each tile's ⋯ menu and in bulk **More ▾**, and always ask before running.
+- `id`: letters, digits, `-` and `_`. `label` defaults to the id. `timeout` is in seconds (default 300, at
+  most 3600); a command that runs longer is stopped, along with anything it started.
+- Each runs in the repo's folder **without a shell** (no pipes, `&&` or `~`; put those in a script and run the
+  script), with no input, two repos at a time. `{path}` is replaced with the repo's folder.
+- The tile shows the exit status (`exit 0 after 12s`, `failed: exit 1 after 40s`, `timed out after 600s`);
+  the **Activity log** has the output (the last 100,000 characters).
+- The page only knows each command's id and label. Commands come only from this file: the browser can ask to
+  run one by id, but can't define or change one. Edit the file and restart the server to pick up changes.
+
 ### Changing the "uncommitted changes" policy
 
 When a switch hits a repo with uncommitted tracked changes, that repo is **skipped** and the reason is
@@ -334,6 +360,7 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `operations.py` | `Operations`: fetch, pull, switch, checkout, sync, update default in place, stash, prune, open → `OpResult` |
 | `policy.py` | `SwitchPolicy`: what to do with uncommitted work before switching |
 | `openers.py` | `Platform` (what's installed), `Opener`, `OpenerRegistry` (+ config overrides) |
+| `commands.py` | Your own commands: `Command`, `CommandRegistry` (from the config file), `CommandRunner` (no shell, time limit, capped output) |
 | `tickets.py` | `TicketSettings`: the ticket key pattern and link from the config file, checked at startup |
 | `web.py` | `App` (the API, HTTP-agnostic), `RequestHandler`, `StaticAssets`, `make_server()` |
 | `cli.py` | Argument parsing, wiring, startup banner, headless commands |
@@ -367,6 +394,8 @@ The server executes git commands, so it's locked down:
 - A **Content-Security-Policy** lets the page run only the app's own scripts and styles, so a hostile repo
   or branch name that slipped past escaping still couldn't execute code with the token.
 - The **`Host` header is checked**, which blocks DNS-rebinding attacks.
+- Your own commands are defined only in `~/.repo-command-center.json`. The API runs them by id and never
+  accepts a command line, so a request can't run anything you didn't put in that file.
 - Commands run **without a shell**, with arguments as lists. Branch names are validated with
   `git check-ref-format`, and repo names must match a discovered repo (no path traversal).
 - Inspector endpoints only accept commit hashes (never ref names that could be read as options), diff only
@@ -433,6 +462,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 | Tickets | Branches report their SHA, commit time and ahead/behind/gone against their upstream; ticket settings: defaults, custom pattern and link, each bad value ignored on its own |
 | Discovery | Depth, nested repos, skipped folders, worktrees, app folder excluded, unknown/traversal repo ids |
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
+| Your commands | Config validation (bad ids, commands, labels and timeouts skipped with a warning), real processes: working folder, combined output, no input, missing program, timeout that also stops child processes, output capped to its end, run by id only over the API |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |
 | CLI | Port fallback, `--no-browser`, bad folder, git missing; headless status and operations against real repos, filters, JSON, exit codes |
 
