@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 from .explorer import Explorer
 from .openers import OpenerRegistry
 from .operations import Operations
+from .tickets import TicketSettings
 from .workspace import Workspace
 
 JSON_TYPE = "application/json"
@@ -59,11 +60,12 @@ class App:
     TOKEN_PLACEHOLDER = "__RCC_TOKEN__"
 
     def __init__(self, workspace: Workspace, operations: Operations, openers: OpenerRegistry,
-                 base_dir: Path, token: Optional[str] = None):
+                 base_dir: Path, token: Optional[str] = None, tickets: Optional[TicketSettings] = None):
         self.workspace = workspace
         self.operations = operations
         self.openers = openers
         self.token = token or secrets.token_urlsafe(24)
+        self.tickets = tickets or TicketSettings()
         self.assets = StaticAssets(base_dir / "static")
         self._index = base_dir / "index.html"
 
@@ -72,7 +74,8 @@ class App:
 
     def overview(self) -> dict:
         return {"root": str(self.workspace.root), "home": str(Path.home()), "depth": self.workspace.depth,
-                "repos": list(self.workspace.discover()), "openers": self.openers.public()}
+                "repos": list(self.workspace.discover()), "openers": self.openers.public(),
+                "tickets": self.tickets.public()}
 
     def status(self, name: str) -> dict:
         return self.workspace.resolve(name).status().to_dict()

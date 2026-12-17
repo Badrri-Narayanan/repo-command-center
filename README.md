@@ -194,6 +194,38 @@ Badges are shortcuts: `↓` opens incoming commits, `↑` unpushed ones, `±`/`?
 In the inspector, `j`/`k` (or arrows) move through the list and `1`–`4` switch tabs. Apart from stash
 Apply/Drop, nothing in the inspector changes the repo.
 
+### Tickets view
+
+**🎫 Tickets** (or the `t` key) swaps the tiles for a table of every ticket key found in branch names across
+all repos, newest activity first. Each row shows, per repo:
+
+- the branch for that ticket, with **●** when it's checked out (if a repo has several, the checked-out one,
+  else the newest local one; the others are listed on hover)
+- ↑ unpushed and ↓ behind counts, *not pushed*, *remote deleted* or *remote only*
+- *± uncommitted* when the branch is checked out with changes
+- **PR ↗**: the forge's page for opening (or finding) a PR for that branch
+
+And per ticket:
+
+- **Switch N**: switches every repo that isn't on its branch for the ticket yet. Remote-only branches get a
+  local tracking branch; repos with uncommitted changes are skipped, as with any switch.
+- **Select**: back to the tiles with just those repos selected, ready for Pull, Sync or any bulk action.
+- **VS / Cu / IJ…**: open all of the ticket's repos in an editor.
+
+The search box filters tickets by key, repo or branch. Keys are found with `[A-Z][A-Z0-9]+-\d+`
+(`PROJ-123`, `OFF-1234`). Set your own pattern and a link for each key in the
+[config file](#configuration):
+
+```json
+{
+  "ticketPattern": "(?:PAY|OFF)-\\d+",
+  "ticketUrl": "https://example.atlassian.net/browse/{key}"
+}
+```
+
+Keys are shown in upper case, so a pattern such as `[A-Za-z]+-\d+` puts `feat/off-12` and `fix/OFF-12` on
+one ticket. A pattern or URL that isn't valid is ignored with a warning at startup.
+
 ### Group operations
 
 Select repos with checkboxes, **All visible**, or the `a` key, then run:
@@ -217,7 +249,7 @@ They combine with search (which also matches branch names) and **All visible**:
 - *Update only what's stale:* **Behind** → All visible → Pull
 - *Get everything back on main:* **Off default** → All visible → → Default branch
 - *Find forgotten work:* **Unpushed**, **Uncommitted**, **Has stash**
-- *Work on one ticket across repos:* search `PROJ-123` → select → Open in editor
+- *Work on one ticket across repos:* **🎫 Tickets** → **Switch** to put every repo on its branch → **Select** to pull or sync them
 
 ### Keyboard
 
@@ -227,6 +259,7 @@ They combine with search (which also matches branch names) and **All visible**:
 | `a` | Select all visible tiles |
 | `Esc` | Close popup → leave search → clear selection |
 | `r` | Refresh status (local only, no network) |
+| `t` | Tickets view on / off |
 | `?` | Open the in-app guide |
 | `j` / `k`, `/`, `1`–`4` | In the inspector: next / previous item, search, switch tab |
 
@@ -301,6 +334,7 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `operations.py` | `Operations`: fetch, pull, switch, checkout, sync, update default in place, stash, prune, open → `OpResult` |
 | `policy.py` | `SwitchPolicy`: what to do with uncommitted work before switching |
 | `openers.py` | `Platform` (what's installed), `Opener`, `OpenerRegistry` (+ config overrides) |
+| `tickets.py` | `TicketSettings`: the ticket key pattern and link from the config file, checked at startup |
 | `web.py` | `App` (the API, HTTP-agnostic), `RequestHandler`, `StaticAssets`, `make_server()` |
 | `cli.py` | Argument parsing, wiring, startup banner, headless commands |
 | `bulk.py` | `BulkRunner`: one status or operation per repo on a thread pool, failures isolated per repo |
@@ -317,8 +351,10 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `diff.js` | Unified-diff parser, porcelain grouping | ✓ |
 | `inspector-view.js` | Pure HTML for the inspector (lists, commit detail, diffs, file view) | ✓ |
 | `prune-view.js` | Pure HTML for the prune preview, and grouping the ticked branches by repo | ✓ |
+| `tickets.js` | Ticket keys from branch names, grouping across repos, which branch to switch to | ✓ |
+| `tickets-view.js` | Pure HTML for the Tickets view | ✓ |
 | `util.js` | Escaping, time-ago, concurrency pool, `Prefs` (localStorage) | ✓ |
-| `dashboard.js`, `inspector.js`, `prune.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
+| `dashboard.js`, `inspector.js`, `prune.js`, `ticket-board.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
 
 ## Security
 
@@ -394,6 +430,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 |---|---|
 | Git status | Porcelain parsing in isolation, then clean, dirty, ahead/behind, detached HEAD, merge conflicts, stashes, empty and broken repos |
 | Operations | Fetch, ff-only pull (incl. diverged → error), switch/checkout (invalid names, remote-only branches, dirty → skipped), morning sync short-circuiting and its update-in-place fallback, default branch fast-forwarded without switching (behind, up to date, diverged, checked out in a worktree), stash round-trip, prune: merged and remote-deleted branches listed, protected branches never listed, only still-prunable names deleted, undo restores the old commits |
+| Tickets | Branches report their SHA, commit time and ahead/behind/gone against their upstream; ticket settings: defaults, custom pattern and link, each bad value ignored on its own |
 | Discovery | Depth, nested repos, skipped folders, worktrees, app folder excluded, unknown/traversal repo ids |
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |

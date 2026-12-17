@@ -231,3 +231,23 @@ kbd { font-family: ui-monospace, Menlo, monospace; font-size: 11px; border: 1px 
 .pnote { color: var(--muted); margin: 4px 0; }
 .pnote.error { color: var(--red); }
 #logList li .btn { padding: 0 8px; font-size: 11.5px; }
+
+.tickets-mode #grid, .tickets-mode #chips, .tickets-mode .selall, .tickets-mode #sort { display: none; }
+#ticketsBtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--sel); }
+.ticketview { padding: 16px 20px; }
+table.tickets { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+table.tickets th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+table.tickets td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.tickets tr:last-child td { border-bottom: 0; }
+.tkey { white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+.tkey a { color: var(--accent); text-decoration: none; }
+.tkey small { display: block; color: var(--muted); font-family: inherit; font-weight: normal; font-size: 11.5px; margin-top: 2px; }
+.trepo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 0; }
+.trepo b { min-width: 110px; font-weight: 600; }
+.trepo small { color: var(--muted); }
+.tpr { color: var(--accent); font-size: 12px; text-decoration: none; }
+.tage { color: var(--muted); white-space: nowrap; }
+.tactions { white-space: nowrap; text-align: right; }
+.tactions .btn, .tactions .icon { margin-left: 4px; }
+.tnote { color: var(--muted); margin: 0 0 8px; }
+.tnote.error { color: var(--red); }
