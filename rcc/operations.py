@@ -12,7 +12,7 @@ from .explorer import Explorer
 from .gitcmd import GitResult
 from .openers import Opener, OpenerRegistry
 from .policy import SwitchPolicy
-from .repository import Repository, RepoStatus
+from .repository import LOCAL_PREFIX, REMOTE, REMOTE_PREFIX, Repository, RepoStatus
 
 OK, SKIPPED, ERROR = "ok", "skipped", "error"
 OPEN_PREFIX = "open_"
@@ -71,7 +71,7 @@ class Operations:
         self._clock = clock
         self._actions: Dict[str, Action] = {
             "fetch": self.fetch, "pull": self.pull, "switch_default": self.switch_default,
-            "checkout": self.checkout, "sync": self.sync, "stash": self.stash,
+            "checkout": self.checkout, "sync": self.sync, "update_default": self.update_default, "stash": self.stash,
             "stash_pop": self.stash_pop, "stash_apply": self.stash_apply, "stash_drop": self.stash_drop,
             "prune_merged": self.prune_merged,
         }
@@ -140,12 +140,54 @@ class Operations:
         return branch[len("origin/"):] if branch.startswith("origin/") else branch
 
     def sync(self, repo: Repository, body: Optional[dict] = None) -> OpResult:
-        """Morning sync: fetch, switch to the default branch, fast-forward pull. Stops at the first non-ok step."""
-        steps: List[OpResult] = []
-        for step in (self.fetch, self.switch_default, self.pull):
-            steps.append(step(repo, body))
-            if not steps[-1].succeeded:
-                break
+        """Morning sync: fetch, switch to the default branch, fast-forward pull. Stops at the first failure.
+        When uncommitted work blocks the switch, the default branch is updated in place instead."""
+        steps = [self.fetch(repo, body)]
+        if steps[-1].succeeded:
+            steps.append(self.switch_default(repo, body))
+            if steps[-1].succeeded:
+                steps.append(self.pull(repo, body))
+            elif steps[-1].result == SKIPPED:
+                steps.append(self._stay_and_update(repo, steps[-1]))
+        return self._combine(steps)
+
+    def _stay_and_update(self, repo: Repository, blocked: OpResult) -> OpResult:
+        status = repo.status()
+        updated = self._fast_forward_default(repo)
+        if updated.result == SKIPPED:
+            return blocked
+        where = "detached HEAD" if status.detached else status.branch
+        reason = blocked.message[len("skipped: "):] if blocked.message.startswith("skipped: ") else blocked.message
+        return OpResult(updated.result, f"{updated.message}; stayed on {where} ({reason})", updated.output)
+
+    def update_default(self, repo: Repository, body: Optional[dict] = None) -> OpResult:
+        """Bring the default branch up to date without leaving the current branch."""
+        status = repo.status()
+        if not status.detached and status.branch == repo.default_branch():
+            return self.pull(repo, body)
+        fetched = self.fetch(repo, body)
+        if not fetched.succeeded:
+            return fetched
+        return self._combine([fetched, self._fast_forward_default(repo)])
+
+    @staticmethod
+    def _fast_forward_default(repo: Repository) -> OpResult:
+        branch = repo.default_branch()
+        local, remote = LOCAL_PREFIX + branch, REMOTE_PREFIX + branch
+        if not repo.has_ref(local):
+            return OpResult.skipped(f"skipped: no local '{branch}' branch")
+        if not repo.has_ref(remote):
+            return OpResult.skipped(f"skipped: no {REMOTE}/{branch}")
+        behind = int(repo.run("rev-list", "--count", f"{local}..{remote}").out or 0)
+        if not behind:
+            return OpResult.ok(f"{branch} already up to date")
+        if not repo.run("merge-base", "--is-ancestor", local, remote).ok:
+            return OpResult.error(f"{branch} has diverged from {REMOTE}/{branch}")
+        return OpResult.from_git(repo.fast_forward_branch(branch), f"{branch} updated: {behind} new commit(s)")
+
+    @staticmethod
+    def _combine(steps: List[OpResult]) -> OpResult:
+        """The last step's result and message, with every step's output."""
         output = "\n".join(s.output for s in steps if s.output)
         return OpResult(steps[-1].result, steps[-1].message, output)
 

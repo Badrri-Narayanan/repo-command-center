@@ -141,7 +141,9 @@ describe("page fragments", () => {
     assert.match(single, /Copy path/);
     assert.match(single, /data-url="https:\/\/github.com\/acme\/svc\/compare\/feat\/x\?expand=1"/);
     assert.match(single, /Open in Terminal/);
+    assert.match(view.moreMenuHTML(EDITORS, repo("svc", { default: "develop" })), /data-op="update_default"><span>Update develop</);
     const bulk = view.moreMenuHTML(EDITORS, null);
+    assert.match(bulk, /data-op="update_default"><span>Update default branch</);
     assert.doesNotMatch(bulk, /Copy path|Refresh status/);
     assert.match(bulk, /data-op="prune_merged"/);
     assert.doesNotMatch(view.moreMenuHTML([], repo("x", { web: null })), /data-url/);

@@ -28,8 +28,10 @@ OP_JOBS = 6
 OP_COMMANDS = {
     "fetch": ("fetch", "git fetch --all --prune"),
     "pull": ("pull", "git pull --ff-only on the current branch"),
-    "sync": ("sync", "morning sync: fetch, switch to the default branch, pull --ff-only"),
+    "sync": ("sync", "morning sync: fetch, switch to the default branch, pull --ff-only "
+                     "(repos with uncommitted changes stay put and get their default branch updated)"),
     "switch-default": ("switch_default", "switch to each repo's default branch"),
+    "update-default": ("update_default", "fast-forward each repo's default branch without switching to it"),
 }
 COMMANDS = ("serve", "status", *OP_COMMANDS)
 FILTER_FLAGS = (

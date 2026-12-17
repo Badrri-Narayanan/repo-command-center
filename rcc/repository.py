@@ -167,6 +167,11 @@ class Repository:
     def has_ref(self, ref: str) -> bool:
         return self.run("show-ref", "--verify", "--quiet", ref).ok
 
+    def fast_forward_branch(self, name: str) -> GitResult:
+        """Move local `name` up to origin/`name` without checking it out. Local only: no network.
+        git refuses a non-fast-forward, and a branch checked out in this or another worktree."""
+        return self.run("fetch", ".", f"{REMOTE_PREFIX}{name}:{LOCAL_PREFIX}{name}")
+
     def is_valid_branch_name(self, name: str) -> bool:
         return bool(name) and not name.startswith("-") and self.run("check-ref-format", "--branch", name).ok
 
