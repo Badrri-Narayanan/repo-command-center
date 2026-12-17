@@ -231,7 +231,10 @@ The server executes git commands, so it's locked down:
 
 - Listens on **`127.0.0.1` only**, never on your network.
 - Every API call needs a **random per-run token** embedded in the page. Other websites can't read the
-  page, so they can't get the token.
+  page, so they can't get the token. Programs running on your own machine can, by requesting the page
+  from `127.0.0.1`: anything you run locally can already run git in your repos, so this adds no new access.
+- A **Content-Security-Policy** lets the page run only the app's own scripts and styles, so a hostile repo
+  or branch name that slipped past escaping still couldn't execute code with the token.
 - The **`Host` header is checked**, which blocks DNS-rebinding attacks.
 - Commands run **without a shell**, with arguments as lists. Branch names are validated with
   `git check-ref-format`, and repo names must match a discovered repo (no path traversal).

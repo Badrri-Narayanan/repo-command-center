@@ -16,6 +16,15 @@ from .workspace import Workspace
 JSON_TYPE = "application/json"
 HTML_TYPE = "text/html; charset=utf-8"
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+# The UI builds its HTML with innerHTML, and a script injected through a hostile repo or branch name could run
+# git operations with the page's token. Only the app's own files may run; data: is for the inline favicon.
+CONTENT_SECURITY_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                           "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+)
 
 
 class NoFreePortError(RuntimeError):
@@ -174,6 +183,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
