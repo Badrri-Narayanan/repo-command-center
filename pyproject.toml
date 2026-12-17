@@ -1,0 +1,18 @@
+# Settings for the development tools only. The app has no build step and no runtime dependencies.
+
+[tool.ruff]
+line-length = 130
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["rcc", "helpers"]
+
+[tool.mypy]
+files = ["rcc"]
+# The oldest version mypy can target. Python 3.9 itself is covered by the 3.9 test jobs.
+python_version = "3.10"
+warn_unused_ignores = true
+warn_redundant_casts = true
