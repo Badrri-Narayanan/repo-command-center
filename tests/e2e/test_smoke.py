@@ -206,6 +206,18 @@ class SmokeTest(unittest.TestCase):
         expect(self.tile("gamma")).to_be_visible()
         expect(self.page.locator("#root")).to_contain_text("1 repos")
 
+    def test_more_menu_updates_main_without_leaving_a_dirty_branch(self):
+        alpha = self.fx.root / "alpha"
+        git(alpha, "switch", "-q", "-c", "feat/y")
+        (alpha / "README.md").write_bytes(b"work in progress\n")
+        self.open()
+        self.tile("alpha").locator('[data-act="more"]').click()
+        self.page.locator('#popover [data-op="update_default"]').click()
+
+        expect(self.tile("alpha").locator(".result.ok")).to_contain_text("main updated: 2 new commit(s)")
+        expect(self.tile("alpha").locator(".branch.other")).to_contain_text("feat/y")
+        self.assertEqual(git(alpha, "rev-parse", "main"), git(alpha, "rev-parse", "origin/main"))
+
     def test_more_menu_opens_the_repo_with_an_installed_tool(self):
         self.open()
         self.tile("beta").locator('[data-act="more"]').click()

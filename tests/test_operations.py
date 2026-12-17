@@ -168,15 +168,115 @@ class TestSync(OperationsTestCase):
         status = self.repo.status()
         self.assertEqual((status.branch, status.behind), ("main", 0))
 
-    def test_stops_at_first_skip(self):
+    def test_dirty_repo_stays_put_and_gets_its_default_branch_updated(self):
         git(self.path, "checkout", "-q", "-b", "feat")
         (self.path / "README.md").write_text("wip")
-        self.assertEqual(self.ops.sync(self.repo).result, "skipped")
+        self.fx.push_upstream("svc", 3)
+        result = self.ops.sync(self.repo)
+        self.assertEqual((result.result, result.message),
+                         ("ok", "main updated: 3 new commit(s); stayed on feat (1 uncommitted change(s))"))
         self.assertEqual(self.branch(), "feat")
+        self.assertEqual((self.path / "README.md").read_text(), "wip")
+        self.assertEqual(git(self.path, "rev-parse", "main"), git(self.path, "rev-parse", "origin/main"))
+
+    def test_dirty_detached_head_and_custom_policy_reason(self):
+        class Never(SwitchPolicy):
+            def decide(self, repo, status):
+                return Decision(False, "frozen")
+
+        git(self.path, "checkout", "-q", "--detach")
+        self.fx.push_upstream("svc")
+        result = Operations(policy=Never()).sync(self.repo)
+        self.assertEqual(result.message, "main updated: 1 new commit(s); stayed on detached HEAD (frozen)")
+
+    def test_keeps_the_skip_when_there_is_nothing_to_update(self):
+        solo = self.fx.local_repo("solo")
+        git(solo, "checkout", "-q", "-b", "feat")
+        self.fx.commit(solo, "tracked", "a.txt")
+        (solo / "a.txt").write_text("wip")
+        result = self.ops.sync(self.repository(solo))
+        self.assertEqual((result.result, result.message), ("skipped", "skipped: 1 uncommitted change(s)"))
+
+    def test_reports_a_diverged_default_branch(self):
+        git(self.path, "checkout", "-q", "-b", "feat")
+        (self.path / "README.md").write_text("wip")
+        self.fx.commit(self.path, "on main", "main.txt")
+        git(self.path, "branch", "-f", "main", "HEAD")
+        self.fx.push_upstream("svc")
+        result = self.ops.sync(self.repo)
+        self.assertEqual(result.result, "error")
+        self.assertTrue(result.message.startswith("main has diverged from origin/main; stayed on feat"))
 
     def test_stops_when_fetch_fails(self):
         git(self.path, "remote", "set-url", "origin", str(self.fx.base / "missing.git"))
         self.assertEqual(self.ops.sync(self.repo).result, "error")
+
+    def test_stops_when_the_switch_fails(self):
+        git(self.path, "checkout", "-q", "-b", "feat")
+        real_run = self.repo.run
+        calls = []
+
+        def failing_switch(*args):
+            calls.append(args[0])
+            return GitResult(1, "", "fatal: nope") if args[0] == "switch" else real_run(*args)
+
+        with mock.patch.object(self.repo, "run", side_effect=failing_switch):
+            result = self.ops.sync(self.repo)
+        self.assertEqual((result.result, result.message), ("error", "fatal: nope"))
+        self.assertNotIn("pull", calls)
+
+
+class TestUpdateDefault(OperationsTestCase):
+    def on_feature_branch(self):
+        git(self.path, "checkout", "-q", "-b", "feat")
+        (self.path / "README.md").write_text("wip")
+
+    def test_fast_forwards_the_default_branch_without_switching(self):
+        self.on_feature_branch()
+        self.fx.push_upstream("svc", 2)
+        result = self.ops.update_default(self.repo)
+        self.assertEqual((result.result, result.message), ("ok", "main updated: 2 new commit(s)"))
+        self.assertEqual(self.branch(), "feat")
+        self.assertEqual((self.path / "README.md").read_text(), "wip")
+        self.assertEqual(git(self.path, "rev-parse", "main"), git(self.path, "rev-parse", "origin/main"))
+
+    def test_pulls_when_already_on_the_default_branch(self):
+        self.fx.push_upstream("svc")
+        self.assertEqual(self.ops.update_default(self.repo).message, "pulled main")
+
+    def test_already_up_to_date(self):
+        self.on_feature_branch()
+        self.assertEqual(self.ops.update_default(self.repo).message, "main already up to date")
+
+    def test_skips_without_a_local_or_remote_default_branch(self):
+        self.on_feature_branch()
+        git(self.path, "branch", "-q", "-D", "main")
+        self.assertEqual(self.ops.update_default(self.repo).message, "skipped: no local 'main' branch")
+        solo = self.fx.local_repo("solo")
+        git(solo, "checkout", "-q", "-b", "feat")
+        self.assertEqual(self.ops.update_default(self.repository(solo)).message, "skipped: no origin/main")
+
+    def test_refuses_a_diverged_default_branch(self):
+        self.on_feature_branch()
+        git(self.path, "branch", "-f", "main", git(self.path, "commit-tree", "HEAD^{tree}", "-p", "main", "-m", "local"))
+        before = git(self.path, "rev-parse", "main")
+        self.fx.push_upstream("svc")
+        result = self.ops.update_default(self.repo)
+        self.assertEqual((result.result, result.message), ("error", "main has diverged from origin/main"))
+        self.assertEqual(git(self.path, "rev-parse", "main"), before)
+
+    def test_git_refuses_a_default_branch_checked_out_in_another_worktree(self):
+        self.on_feature_branch()
+        git(self.path, "worktree", "add", "-q", str(self.fx.base / "wt"), "main")
+        self.fx.push_upstream("svc")
+        result = self.ops.update_default(self.repo)
+        self.assertEqual(result.result, "error")
+        self.assertEqual(git(self.fx.base / "wt", "rev-list", "--count", "HEAD..origin/main"), "1")
+
+    def test_stops_when_fetch_fails(self):
+        self.on_feature_branch()
+        git(self.path, "remote", "set-url", "origin", str(self.fx.base / "missing.git"))
+        self.assertEqual(self.ops.update_default(self.repo).result, "error")
 
 
 class TestStash(OperationsTestCase):

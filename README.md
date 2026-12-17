@@ -77,8 +77,9 @@ python3 server.py COMMAND [FOLDER] [--depth N] [filters] [--json] [--jobs N]
 | `status` | Prints a table of every repo: branch, behind/ahead, changes, stashes, last fetch |
 | `fetch` | `git fetch --all --prune` |
 | `pull` | `git pull --ff-only` on the current branch |
-| `sync` | Morning sync: fetch → switch to the default branch → `pull --ff-only` |
+| `sync` | Morning sync: fetch → switch to the default branch → `pull --ff-only`. A repo with uncommitted changes stays on its branch and gets its default branch updated in place |
 | `switch-default` | Switch to each repo's default branch |
+| `update-default` | Fetch, then fast-forward each repo's default branch without switching to it |
 
 Filters are the dashboard's chips: `--behind`, `--ahead`, `--dirty`, `--off-default`, `--has-stash`, `--stale`,
 `--errors`, plus `--name GLOB` (repo name) and `--search TEXT` (repo or current branch contains it). Given
@@ -183,11 +184,11 @@ Select repos with checkboxes, **All visible**, or the `a` key, then run:
 
 | Action | What it does |
 |---|---|
-| **☀ Morning sync** | `fetch` → switch to default branch → `pull --ff-only`, per repo |
+| **☀ Morning sync** | `fetch` → switch to default branch → `pull --ff-only`, per repo. Repos with uncommitted changes stay on their branch; their default branch is updated in place |
 | **Pull** | Fast-forward each repo's current branch |
 | **→ Default branch** | Switch every selected repo to its own default branch |
 | **Checkout…** | Switch every selected repo to a named branch (repos without it are skipped) |
-| **Fetch / Stash / Pop / Prune / Open** | Under the bulk bar and **More ▾** |
+| **Fetch / Update default / Stash / Pop / Prune / Open** | Under the bulk bar and **More ▾** |
 
 Up to 6 repos run in parallel, each with its own spinner and result line (ok / skipped with reason /
 failed). A summary toast shows totals, and the **Activity log** keeps the full git output.
@@ -242,8 +243,10 @@ Add, relabel or hide tools in `~/.repo-command-center.json`:
 
 ### Changing the "uncommitted changes" policy
 
-When a switch or Morning sync hits a repo with uncommitted tracked changes, that repo is **skipped** and
-the reason is shown on its tile. The rule lives in `SwitchPolicy` (`rcc/policy.py`). To auto-stash
+When a switch hits a repo with uncommitted tracked changes, that repo is **skipped** and the reason is
+shown on its tile. Morning sync doesn't skip it: the repo stays on its branch and its default branch is
+fast-forwarded in place, e.g. `main updated: 3 new commit(s); stayed on feat/x (2 uncommitted change(s))`.
+**Update main** in the ⋯ and **More ▾** menus does the same for any repo, dirty or not. The rule lives in `SwitchPolicy` (`rcc/policy.py`). To auto-stash
 instead, subclass it (the docstring has a ready-made `AutoStashPolicy`) and pass it to `Operations` in
 `rcc/cli.py`.
 
@@ -279,7 +282,7 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `explorer.py` | `Explorer`: read-only log, commit, changes, diff, file, stashes, tags (input-validated, size-capped) |
 | `repository.py` | `Repository` (one repo's queries), `RepoStatus`, `PorcelainParser`, `Commit`, `web_url()` |
 | `workspace.py` | `Workspace`: the managed folder, repo discovery (depth, skips), changing folder |
-| `operations.py` | `Operations`: fetch, pull, switch, checkout, sync, stash, prune, open → `OpResult` |
+| `operations.py` | `Operations`: fetch, pull, switch, checkout, sync, update default in place, stash, prune, open → `OpResult` |
 | `policy.py` | `SwitchPolicy`: what to do with uncommitted work before switching |
 | `openers.py` | `Platform` (what's installed), `Opener`, `OpenerRegistry` (+ config overrides) |
 | `web.py` | `App` (the API, HTTP-agnostic), `RequestHandler`, `StaticAssets`, `make_server()` |
@@ -373,7 +376,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 | Area | What's covered |
 |---|---|
 | Git status | Porcelain parsing in isolation, then clean, dirty, ahead/behind, detached HEAD, merge conflicts, stashes, empty and broken repos |
-| Operations | Fetch, ff-only pull (incl. diverged → error), switch/checkout (invalid names, remote-only branches, dirty → skipped), morning sync short-circuiting, stash round-trip, prune merged-only |
+| Operations | Fetch, ff-only pull (incl. diverged → error), switch/checkout (invalid names, remote-only branches, dirty → skipped), morning sync short-circuiting and its update-in-place fallback, default branch fast-forwarded without switching (behind, up to date, diverged, checked out in a worktree), stash round-trip, prune merged-only |
 | Discovery | Depth, nested repos, skipped folders, worktrees, app folder excluded, unknown/traversal repo ids |
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |

@@ -61,7 +61,7 @@
     <ol>
       <li>Click the <b>Behind</b> chip to show only repos with new commits on the remote.</li>
       <li>Tick <b>All visible</b> or press <kbd>a</kbd>.</li>
-      <li>Click <b>☀ Morning sync</b>. It fetches, switches to the default branch, and fast-forward pulls.</li>
+      <li>Click <b>☀ Morning sync</b>. It fetches, switches to the default branch, and fast-forward pulls. Repos with uncommitted changes stay on their branch, and their default branch is updated in place.</li>
       <li>Check the tiles. Green = done, amber = skipped (with the reason), red = failed. Full git output is in the <b>Activity log</b> at the bottom.</li>
     </ol>
     <div class="tip">The <b>Behind</b> count is only as fresh as the last fetch. Click <b>⇣ Fetch all</b> first to get up-to-date counts.</div>
@@ -105,7 +105,7 @@
       <tr><td><b>Branch ▾</b></td><td>Searchable list of local and remote branches, newest first. ● marks the current branch. Picking a remote-only branch creates a local tracking branch.</td></tr>
       <tr><td><b>VS / Cu / IJ</b></td><td>Open in VS Code / Cursor / IntelliJ IDEA. Only editors installed on this machine are shown. Add others (Sublime, PyCharm, Zed…) in <code>~/.repo-command-center.json</code>; see the README.</td></tr>
       <tr><td><b>GH / GL / BB</b></td><td>Open the repo on GitHub / GitLab / Bitbucket (from the <code>origin</code> remote).</td></tr>
-      <tr><td><b>⋯</b></td><td>Stash (incl. untracked), Pop stash, Prune merged branches, every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status.</td></tr>
+      <tr><td><b>⋯</b></td><td><i>Update main</i> (fast-forward the default branch without leaving yours), Stash (incl. untracked), Pop stash, Prune merged branches, every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status.</td></tr>
       <tr><td><b>Log</b></td><td>Opens the read-only <b>inspector</b> for the repo (see below).</td></tr>
       <tr><td><b>☆</b></td><td>Pin a repo so it always sorts to the top (remembered in this browser).</td></tr>
     </table>
@@ -130,12 +130,12 @@
     </ul>
     <h3>Bulk buttons (enabled once something is selected)</h3>
     <table>
-      <tr><td><b>☀ Morning sync</b></td><td>fetch → switch to default → pull, per repo. Stops at the first step that fails or is skipped.</td></tr>
+      <tr><td><b>☀ Morning sync</b></td><td>fetch → switch to default → pull, per repo. Stops at the first step that fails. If uncommitted changes block the switch, the repo stays on its branch and its default branch is fast-forwarded in place.</td></tr>
       <tr><td><b>Pull</b></td><td>Fast-forward pull on each repo's current branch.</td></tr>
       <tr><td><b>→ Default branch</b></td><td>Switch every selected repo to its own default branch.</td></tr>
       <tr><td><b>Checkout…</b></td><td>Type a branch name (e.g. <code>develop</code> or <code>feat/PROJ-123</code>). Repos that don't have it are skipped.</td></tr>
       <tr><td><b>Fetch</b></td><td>Fetch the selection.</td></tr>
-      <tr><td><b>More ▾</b></td><td>Stash, Pop, Prune, and open all selected repos in any installed editor, file manager or terminal.</td></tr>
+      <tr><td><b>More ▾</b></td><td>Update default branch (without switching), Stash, Pop, Prune, and open all selected repos in any installed editor, file manager or terminal.</td></tr>
     </table>
     <h3>Recipes</h3>
     <ul>
@@ -161,7 +161,7 @@
     <h3>Safety</h3>
     <ul>
       <li>Pulls are fast-forward only. Nothing is merged or rebased behind your back.</li>
-      <li>Switching branches skips repos with uncommitted tracked changes (policy: <code>SwitchPolicy</code> in <code>rcc/policy.py</code>).</li>
+      <li>Switching branches skips repos with uncommitted tracked changes (policy: <code>SwitchPolicy</code> in <code>rcc/policy.py</code>). Updating the default branch in place never touches your working files.</li>
       <li>Git never waits for a password; it fails fast and the error shows on the tile.</li>
       <li>The server only listens on <code>127.0.0.1</code> and needs a per-run token, so other websites can't send it commands.</li>
     </ul>

@@ -130,6 +130,13 @@ class TestHeadless(GitTestCase):
         self.assertTrue(out.rstrip().endswith("pull: 1 ok, 0 skipped, 0 failed"))
         self.assertEqual(self.repository(self.api).status().behind, 0)
 
+    def test_update_default_leaves_the_checked_out_branch_alone(self):
+        git(self.api, "checkout", "-q", "-b", "feat")
+        code, out = self.run_cli("update-default", "--name", "api")
+        self.assertEqual(code, 0)
+        self.assertIn("main updated: 1 new commit(s)", out)
+        self.assertEqual(git(self.api, "branch", "--show-current"), "feat")
+
     def test_failures_exit_1_and_show_git_output(self):
         git(self.web, "remote", "set-url", "origin", str(self.fx.base / "missing.git"))
         code, out = self.run_cli("fetch", "--json")
