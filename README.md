@@ -337,6 +337,7 @@ static/css/app.css     Styles (light + dark theme via prefers-color-scheme)
 static/js/             ES modules: model, runner, api, view, forge, util + DOM wiring
 tests/test_*.py        Python tests (unittest + real temporary git repos)
 tests/js/*.test.js     JavaScript tests (node:test)
+tests/e2e/             Browser smoke test (Playwright, test-only)
 .github/workflows/     CI: lint + type-check, Python on Linux/macOS/Windows × 3.9/3.15, JS on Node 22
 package.json           Only declares ES modules and test scripts. No dependencies
 ruff.toml, mypy.ini    Lint and type-check settings (development only)
@@ -388,8 +389,27 @@ npm run coverage     # fails below 95% lines / 90% branches / 95% functions
 Requires Node 22+; there's nothing to `npm install`. The logic modules are at **100% line coverage**:
 filters, sorting and pinning, chip counts, select-all state, op labels, the concurrency pool, API errors,
 confirm-before-destructive, per-repo tallies, and HTML output (including escaping of hostile repo and
-branch names). The DOM wiring (`dashboard.js`, `popover.js`, `help.js`) is kept thin and checked in a
-browser.
+branch names). The DOM wiring (`dashboard.js`, `inspector.js`, `popover.js`, `help.js`) is kept thin and
+covered by the browser smoke test below.
+
+### Browser smoke test
+
+One end-to-end pass through the real page in headless Chromium, against the real server and real repos:
+status badges and the first-visit guide, a filter chip, select all and a bulk pull, Fetch all, the branch
+picker checking out a remote-only branch, every inspector tab, a pin surviving a reload, the folder picker,
+and an "open in" tool. Any console error, uncaught exception or Content-Security-Policy violation fails it.
+
+Playwright is a test-only dependency, like `coverage`; the app itself still needs nothing installed. The
+unit suite doesn't pick this test up (`tests/e2e/` has no `__init__.py`).
+
+```bash
+uv run --with playwright playwright install chromium     # once
+uv run --with playwright python -m unittest discover -s tests/e2e -v
+
+# or with pip
+pip install playwright && playwright install chromium
+python -m unittest discover -s tests/e2e -v
+```
 
 ## Contributing
 
