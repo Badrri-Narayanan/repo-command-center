@@ -35,15 +35,21 @@ export class OperationRunner {
     this.api = api;
     this.store = store;
     this.hooks = { changed() {}, logged() {}, confirm: () => true, notify() {}, ...hooks };
+    this.loading = false;
   }
 
   async loadAll() {
-    const overview = await this.api.overview();
-    this.store.applyOverview(overview);
-    this.hooks.changed();
-    await runPool(overview.repos, STATUS_CONCURRENCY, name => this.refresh(name));
-    this.store.loadedAt = this.store.now();
-    this.hooks.changed();
+    this.loading = true;
+    try {
+      const overview = await this.api.overview();
+      this.store.applyOverview(overview);
+      this.hooks.changed();
+      await runPool(overview.repos, STATUS_CONCURRENCY, name => this.refresh(name));
+      this.store.loadedAt = this.store.now();
+      this.hooks.changed();
+    } finally {
+      this.loading = false;
+    }
   }
 
   async refresh(name) {

@@ -13,6 +13,7 @@ from . import __version__
 from .explorer import Explorer
 from .openers import OpenerRegistry
 from .operations import Operations
+from .repository import Repository
 from .tickets import TicketSettings
 from .workspace import Workspace
 
@@ -94,7 +95,16 @@ class App:
                 "tickets": self.tickets.public()}
 
     def status(self, name: str) -> dict:
-        return self.workspace.resolve(name).status().to_dict()
+        return self._status(self.workspace.resolve(name))
+
+    def fingerprints(self) -> dict:
+        return {"repos": {name: repo.fingerprint() for name, repo in self.workspace.discover().items()}}
+
+    @staticmethod
+    def _status(repo: Repository) -> dict:
+        """Taken before the status, so a change made while git runs shows up again at the next poll."""
+        fingerprint = repo.fingerprint()
+        return {**repo.status().to_dict(), "fingerprint": fingerprint}
 
     def branches(self, name: str) -> dict:
         return self.workspace.resolve(name).branches()
@@ -109,7 +119,7 @@ class App:
         action = self.operations.lookup(body.get("op"))
         repo = self.workspace.resolve(body.get("repo", ""))
         result = action(repo, body)
-        return {**result.to_dict(), "status": repo.status().to_dict()}
+        return {**result.to_dict(), "status": self._status(repo)}
 
     def change_root(self, body: dict) -> dict:
         return self.workspace.change_root(body.get("path", ""), body.get("depth"))
@@ -154,6 +164,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         return {
             "/api/repos": self.app.overview,
             "/api/status": lambda: self.app.status(repo),
+            "/api/fingerprints": self.app.fingerprints,
             "/api/branches": lambda: self.app.branches(repo),
             "/api/prunable": lambda: self.app.prunable(repo),
             "/api/log": lambda: explore(repo).log(arg("range", "head"), arg("q"), arg("skip", "0"), arg("limit") or None,

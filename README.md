@@ -167,6 +167,15 @@ key the job can load without a prompt, for example one stored in the macOS keych
 
 Each tile also shows the last commit (message, author, age) and **when the repo was last fetched**.
 
+### Live tiles
+
+While the page is visible, it checks every 3 seconds whether any repo changed and redraws only the tiles
+that did. A commit, stage, stash, branch switch, fetch, pull or push made in a terminal or your IDE shows
+up within a few seconds, and a repo added to or removed from the folder reloads the grid. The check runs
+no git command: the server compares the timestamps and sizes of a few files under `.git` (`HEAD`, the
+index, `FETCH_HEAD`, the reflogs). Editing a file without running git changes nothing there, so those
+edits show up when you come back to the tab after 30+ seconds away, or press `r`.
+
 ### Per-repo actions
 
 - **Pull:** `git pull --ff-only`
@@ -364,7 +373,7 @@ instead, subclass it (the docstring has a ready-made `AutoStashPolicy`) and pass
 │ • one op request per repo (×6) so each  │ ◀───── │        /api/branches, read-only   │
 │   tile gets its own spinner + result    │  JSON  │        /api/log, authors, commit, │
 │ • inspector: read-only views per repo   │        │        changes, diff, file, stash,│
-│                                         │        │        stashes, tags              │
+│ • polls /api/fingerprints every 3 s     │        │        stashes, tags, fingerprints│
 │                                         │        │ • POST /api/op, /api/root         │
 └─────────────────────────────────────────┘        │ • runs `git -C <repo> …` per call │
                                                    └───────────────────────────────────┘
@@ -407,6 +416,7 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `forge.js` | GitHub / GitLab / Bitbucket links | ✓ |
 | `diff.js` | Unified-diff parser, porcelain grouping | ✓ |
 | `inspector-view.js` | Pure HTML for the inspector (lists, commit detail, diffs, file view) | ✓ |
+| `live.js` | `LiveTiles`: polls fingerprints and refreshes the tiles whose repo changed on disk | ✓ |
 | `prune-view.js` | Pure HTML for the prune preview, and grouping the ticked branches by repo | ✓ |
 | `tickets.js` | Ticket keys from branch names, grouping across repos, which branch to switch to | ✓ |
 | `tickets-view.js` | Pure HTML for the Tickets view | ✓ |

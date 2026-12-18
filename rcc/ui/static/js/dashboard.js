@@ -2,6 +2,7 @@ import { combineLanded } from "./digest.js";
 import { DigestDialog } from "./digest-dialog.js";
 import { HelpDialog } from "./help.js";
 import { Inspector } from "./inspector.js";
+import { LiveTiles } from "./live.js";
 import { Popover } from "./popover.js";
 import { PruneDialog } from "./prune.js";
 import { OperationRunner } from "./runner.js";
@@ -40,6 +41,10 @@ export class Dashboard {
     this.board = new TicketBoard(this.els.tickets, { api, store, runner: this.runner, onSelect: names => this.selectFromTicket(names) });
     this.undoable = new Map();
     this.undoSeq = 0;
+    this.live = new LiveTiles(api, store, this.runner, {
+      reload: () => this.reload(),
+      visible: () => doc.visibilityState === "visible",
+    });
   }
 
   findElements(doc) {
@@ -58,6 +63,7 @@ export class Dashboard {
     this.digest.bind();
     this.help.openOnFirstVisit();
     this.reload();
+    this.live.start();
   }
 
   reload() {
@@ -243,6 +249,8 @@ export class Dashboard {
     });
     this.doc.addEventListener("click", event => this.closePopoverOnOutsideClick(event));
     this.doc.addEventListener("keydown", event => this.onKey(event));
+    this.doc.addEventListener("visibilitychange", () => { if (this.doc.visibilityState === "visible") this.live.tick(); });
+    // plain file edits change nothing under .git, so the live poll misses them; a full reload on focus catches them
     window.addEventListener("focus", () => { if (store.needsRefresh(REFRESH_ON_FOCUS_AFTER_MS)) this.reload(); });
   }
 

@@ -76,6 +76,17 @@ describe("OperationRunner", () => {
     assert.deepEqual(events.changed.filter(Boolean).sort(), ["a", "b"]);
   });
 
+  it("says it is loading until the full load ends, even when it fails", async () => {
+    const runner = new OperationRunner(api, store);
+    const loading = runner.loadAll();
+    assert.equal(runner.loading, true);
+    await loading;
+    assert.equal(runner.loading, false);
+    api.overview = async () => { throw new Error("down"); };
+    await assert.rejects(runner.loadAll(), /down/);
+    assert.equal(runner.loading, false);
+  });
+
   it("marks a repo as errored when its status fails", async () => {
     const runner = new OperationRunner(api, store);
     await runner.refresh("broken");

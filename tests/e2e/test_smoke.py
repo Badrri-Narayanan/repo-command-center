@@ -250,6 +250,20 @@ class SmokeTest(unittest.TestCase):
         expect(self.page.locator("#logList [data-undo]")).to_be_disabled()
         self.assertEqual(git(alpha, "rev-parse", "squashed"), squashed)
 
+    def test_tiles_follow_changes_made_outside_the_app(self):
+        self.open()
+        self.tile("alpha").evaluate("tile => { tile.dataset.untouched = 'yes'; }")
+        beta = self.fx.root / "beta"
+        git(beta, "commit", "-q", "-am", "committed in a terminal")
+
+        expect(self.tile("beta").locator(".badge.dirty")).to_have_count(0, timeout=10000)
+        expect(self.tile("beta")).to_contain_text("committed in a terminal")
+        expect(self.tile("alpha")).to_have_attribute("data-untouched", "yes")
+
+        self.fx.local_repo("delta")
+        expect(self.page.locator(".tile .row")).to_have_count(3, timeout=10000)
+        expect(self.page.locator("#root")).to_contain_text("3 repos")
+
     def test_more_menu_opens_the_repo_with_an_installed_tool(self):
         self.open()
         self.tile("beta").locator('[data-act="more"]').click()

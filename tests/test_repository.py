@@ -310,6 +310,58 @@ class TestGitDir(GitTestCase):
         odd.mkdir()
         (odd / ".git").write_text("something else")
         self.assertEqual(self.repository(odd).git_dir(), odd / ".git")
+        self.assertEqual(self.repository(odd).common_dir(), odd / ".git")
+
+
+class TestFingerprint(GitTestCase):
+    def setUp(self):
+        super().setUp()
+        self.path = self.fx.remote_repo("svc")
+        self.repo = self.repository(self.path)
+
+    def assert_changes(self, action):
+        before = self.repo.fingerprint()
+        action()
+        self.assertNotEqual(self.repo.fingerprint(), before)
+
+    def test_is_stable_while_nothing_happens_even_across_status_calls(self):
+        (self.path / "README.md").write_text("edited\n")
+        before = self.repo.fingerprint()
+        self.repo.status()
+        self.assertEqual(self.repo.fingerprint(), before)
+        self.assertRegex(before, r"^[0-9a-f]{16}$")
+
+    def test_changes_when_a_terminal_changes_the_repo(self):
+        (self.path / "new.txt").write_text("x\n")
+        actions = {
+            "stage": lambda: git(self.path, "add", "new.txt"),
+            "commit": lambda: git(self.path, "commit", "-q", "-m", "add new"),
+            "push": lambda: git(self.path, "push", "-q", "origin", "main"),
+            "stash": lambda: ((self.path / "new.txt").write_text("y\n"), git(self.path, "stash", "-q")),
+            "switch": lambda: git(self.path, "checkout", "-q", "-b", "feature-branch"),
+            "fetch": lambda: git(self.path, "fetch", "-q"),
+        }
+        for name, action in actions.items():
+            with self.subTest(name):
+                self.assert_changes(action)
+
+    def test_worktree_sees_stashes_made_in_the_main_checkout(self):
+        worktree = self.fx.root / "wt"
+        git(self.path, "worktree", "add", "-q", str(worktree), "-b", "feat")
+        linked = self.repository(worktree)
+        self.assertEqual(linked.common_dir(), (self.path / ".git").resolve())
+        before = linked.fingerprint()
+        (self.path / "README.md").write_text("stash me\n")
+        git(self.path, "stash", "-q")
+        self.assertNotEqual(linked.fingerprint(), before)
+
+    def test_detached_head_and_a_broken_dot_git_still_give_a_value(self):
+        git(self.path, "checkout", "-q", "--detach")
+        self.assertRegex(self.repo.fingerprint(), r"^[0-9a-f]{16}$")
+        odd = self.fx.root / "odd"
+        odd.mkdir()
+        (odd / ".git").write_text("gitdir: missing")
+        self.assertRegex(self.repository(odd).fingerprint(), r"^[0-9a-f]{16}$")
 
 
 if __name__ == "__main__":
