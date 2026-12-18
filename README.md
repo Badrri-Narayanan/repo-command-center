@@ -152,6 +152,29 @@ with SSH `BatchMode`, so those repos fail fast with *Permission denied (publicke
 key the job can load without a prompt, for example one stored in the macOS keychain (`UseKeychain yes` and
 `AddKeysToAgent yes` in `~/.ssh/config`), and check the log after the first run.
 
+### For AI agents (MCP)
+
+`rcc mcp` serves the repos to an AI agent such as Claude Code over the
+[Model Context Protocol](https://modelcontextprotocol.io), on stdin/stdout. Register it once:
+
+```bash
+claude mcp add repos -- python3 /path/to/repo-command-center/server.py mcp ~/code --depth 2
+```
+
+Then ask things like *which repos are behind?*, *what's uncommitted in payments-api?* or *which repos are on
+the OFF-1234 branch?*
+
+| Tool | What it does |
+|---|---|
+| `list_repos` | Status of every repo, with the dashboard's filters (`behind`, `dirty`, `ahead`, `offdefault`, `stash`, `stale`, `error`), a name glob and a search on repo or branch name |
+| `repo_status`, `list_branches`, `changes` | One repo's status, branches, and uncommitted files |
+| `log` | One repo's commits: current branch, all branches, incoming (not pulled) or outgoing (not pushed), with search |
+| `fetch`, `pull`, `sync`, `switch` | Only with `--allow-write`. The same operations as the dashboard, on the repos named |
+
+It's **read-only unless you add `--allow-write`**. Even then it can't drop stashes, prune or delete branches,
+or open other programs, and `pull` never merges. It speaks protocol version 2026-07-28 (`server/discover`) and
+the earlier `initialize` handshake (2025-11-25 back to 2024-11-05).
+
 ## Features
 
 ### Every repo at a glance
@@ -406,6 +429,8 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `bulk.py` | `BulkRunner`: one status or operation per repo on a thread pool, failures isolated per repo |
 | `filters.py` | `RepoFilter`: the dashboard's filter chips, name globs and search, for headless commands |
 | `report.py` | Plain-text tables and summaries for headless output |
+| `mcp.py` | `McpServer`: the MCP protocol over stdio (JSON-RPC, version negotiation, tools/list, tools/call) |
+| `mcp_tools.py` | `RepoTools`: the tools an agent can call, their input schemas, and the read-only/write split |
 
 | JavaScript (`rcc/ui/static/js/`) | Responsibility | Unit tested |
 |---|---|---|
@@ -442,6 +467,8 @@ The server executes git commands, so it's locked down:
 - Inspector endpoints only accept commit hashes (never ref names that could be read as options), diff only
   files git reports as changed, refuse working-tree paths outside the repo, and cap diff and file sizes.
 - Git runs with `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode`, so it fails fast instead of waiting for credentials.
+- `rcc mcp` has no network listener at all: it talks only to the program that started it, read-only unless
+  started with `--allow-write`.
 
 ## Troubleshooting
 
