@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { changeKey, groupChanges, parsePatch, totals } from "../../rcc/ui/static/js/diff.js";
+import { changeKey, groupChanges, parsePatch, patchName, totals } from "../../rcc/ui/static/js/diff.js";
 
 const PATCH = `diff --git a/app.py b/app.py
 index 1..2 100644
@@ -74,6 +74,29 @@ describe("parsePatch", () => {
     assert.equal(cc[0].path, "conflict.txt");
     assert.equal(cc[0].hunks[0].lines[0].a, 0);
     assert.equal(cc[0].hunks[0].lines[0].kind, "ctx");
+  });
+});
+
+describe("file names in patch headers", () => {
+  it("reads git's output for a new file with a space, a non-ASCII name and no final newline", () => {
+    const patch = [
+      "diff --git a/sub dir/sp ace.txt b/sub dir/sp ace.txt", "new file mode 100644", "index 0000000..587be6b",
+      "--- /dev/null", "+++ b/sub dir/sp ace.txt\t", "@@ -0,0 +1 @@", "+x",
+      'diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"', "new file mode 100644", "index 0000000..1111111",
+      "--- /dev/null", '+++ "b/caf\\303\\251.txt"', "@@ -0,0 +1 @@", "+last line", "\\ No newline at end of file", "",
+    ].join("\n");
+    const files = parsePatch(patch);
+    assert.deepEqual(files.map(f => [f.path, f.status, f.add]), [["sub dir/sp ace.txt", "A", 1], ["café.txt", "A", 1]]);
+    assert.deepEqual(files[1].hunks[0].lines.map(l => l.kind), ["add", "note"]);
+  });
+
+  it("unquotes C escapes and quoted rename lines", () => {
+    assert.equal(patchName('"tab\\there \\"q\\" back\\\\slash"'), 'tab\there "q" back\\slash');
+    assert.equal(patchName("plain name\t"), "plain name");
+    assert.equal(patchName('"'), '"');
+    const [file] = parsePatch(['diff --git "a/\\303\\251t\\303\\251" b/summer', "similarity index 100%",
+      'rename from "\\303\\251t\\303\\251"', "rename to summer", ""].join("\n"));
+    assert.deepEqual([file.status, file.oldPath, file.path], ["R", "été", "summer"]);
   });
 });
 

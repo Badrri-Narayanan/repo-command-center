@@ -1,5 +1,5 @@
 import { digestHTML, digestText, lastWorkday } from "./digest.js";
-import { runPool } from "./util.js";
+import { copyText, runPool } from "./util.js";
 
 const LOAD_CONCURRENCY = 10;
 const LANDED_LIMIT = 200;
@@ -71,8 +71,8 @@ export class DigestDialog {
     if (event.target === this.dialog || event.target.closest("[data-close]")) return this.dialog.close();
     const copy = event.target.closest("#digestCopy");
     if (copy) {
-      await navigator.clipboard.writeText(digestText(this.since.value, this.mine, this.landed));
-      copy.textContent = "Copied ✓"; // the page's toast would sit behind this modal dialog
+      const copied = await copyText(digestText(this.since.value, this.mine, this.landed));
+      copy.textContent = copied ? "Copied ✓" : "Clipboard blocked"; // the page's toast would sit behind this modal
       setTimeout(() => { copy.textContent = "Copy as text"; }, COPIED_MS);
     }
   }

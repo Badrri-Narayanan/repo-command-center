@@ -7,7 +7,7 @@ import { Popover } from "./popover.js";
 import { PruneDialog } from "./prune.js";
 import { OperationRunner } from "./runner.js";
 import { TicketBoard } from "./ticket-board.js";
-import { esc, homeRelative } from "./util.js";
+import { COPY_BLOCKED, copyText, esc, homeRelative } from "./util.js";
 import * as view from "./view.js";
 
 const TOAST_MS = 4000;
@@ -183,8 +183,7 @@ export class Dashboard {
   }
 
   async copyPath(path) {
-    await navigator.clipboard.writeText(path);
-    this.toast("Path copied");
+    this.toast(await copyText(path) ? "Path copied" : COPY_BLOCKED);
   }
 
   showCheckout(anchor) {
