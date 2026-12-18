@@ -1,8 +1,11 @@
+import { combineLanded } from "./digest.js";
+import { DigestDialog } from "./digest-dialog.js";
 import { HelpDialog } from "./help.js";
 import { Inspector } from "./inspector.js";
 import { Popover } from "./popover.js";
 import { PruneDialog } from "./prune.js";
 import { OperationRunner } from "./runner.js";
+import { TicketBoard } from "./ticket-board.js";
 import { esc, homeRelative } from "./util.js";
 import * as view from "./view.js";
 
@@ -21,20 +24,27 @@ export class Dashboard {
     this.popover = new Popover(this.els.popover);
     this.help = new HelpDialog(this.els.help, this.els.helpAgain, prefs);
     this.runner = new OperationRunner(api, store, {
-      changed: name => (name ? this.updateTile(name) : this.render()),
+      changed: name => {
+        if (name) this.updateTile(name);
+        else this.render();
+        this.board.render();
+      },
       logged: entry => this.log(entry),
       confirm: message => confirm(message),
       notify: message => this.toast(message),
     });
     this.inspector = new Inspector(this.els.inspector, { api, store, runner: this.runner });
     this.pruneDialog = new PruneDialog(this.els.prune, { api, store, runner: this.runner });
+    this.digest = new DigestDialog(this.els.digest, { api, store });
+    this.landed = new Map();
+    this.board = new TicketBoard(this.els.tickets, { api, store, runner: this.runner, onSelect: names => this.selectFromTicket(names) });
     this.undoable = new Map();
     this.undoSeq = 0;
   }
 
   findElements(doc) {
     const ids = ["grid", "chips", "q", "sort", "selAll", "selCount", "bulk", "root", "refreshAll", "fetchAll",
-      "popover", "toast", "logList", "logLast", "help", "helpBtn", "helpAgain", "inspector", "prune"];
+      "popover", "toast", "logList", "logLast", "help", "helpBtn", "helpAgain", "inspector", "prune", "tickets", "ticketsBtn", "digest", "digestBtn"];
     return Object.fromEntries(ids.map(id => [id, doc.getElementById(id)]));
   }
 
@@ -44,12 +54,14 @@ export class Dashboard {
     this.help.bind();
     this.inspector.bind();
     this.pruneDialog.bind();
+    this.board.bind();
+    this.digest.bind();
     this.help.openOnFirstVisit();
     this.reload();
   }
 
   reload() {
-    return this.runner.loadAll().catch(error => {
+    return this.runner.loadAll().then(() => this.board.isOpen && this.board.load()).catch(error => {
       this.els.grid.innerHTML = `<div class="empty">Failed to load: ${esc(error.message)}</div>`;
     });
   }
@@ -84,6 +96,7 @@ export class Dashboard {
   }
 
   log(entry) {
+    if (entry.data?.landed) this.landed.set(entry.name, combineLanded(this.landed.get(entry.name), entry.data.landed));
     const item = this.doc.createElement("li");
     item.className = entry.kind;
     item.innerHTML = view.logEntryHTML(entry, this.store.opLabel(entry.op), new Date().toLocaleTimeString(), this.undoIdFor(entry));
@@ -146,7 +159,7 @@ export class Dashboard {
   }
 
   showMore(anchor, names, status = null) {
-    this.popover.open(anchor, view.moreMenuHTML(this.store.openers, status));
+    this.popover.open(anchor, view.moreMenuHTML(this.store.openers, status, this.store.commands));
     this.popover.onClick(event => this.onMoreItem(event, names, status));
   }
 
@@ -202,6 +215,7 @@ export class Dashboard {
       await this.api.changeRoot(path, depth);
       this.popover.close();
       this.store.reset();
+      this.landed.clear();
       await this.reload();
     } catch (error) {
       this.toast(error.message);
@@ -213,7 +227,9 @@ export class Dashboard {
     els.grid.addEventListener("click", event => this.onTileClick(event));
     els.grid.addEventListener("dblclick", event => this.onTileDoubleClick(event));
     els.chips.addEventListener("click", event => this.onChipClick(event));
-    els.q.addEventListener("input", event => { store.query = event.target.value; this.render(); });
+    els.q.addEventListener("input", event => { store.query = event.target.value; this.render(); this.board.render(); });
+    els.ticketsBtn.addEventListener("click", () => this.toggleTickets());
+    els.digestBtn.addEventListener("click", () => this.openDigest());
     els.sort.addEventListener("change", event => { store.setSort(event.target.value); this.render(); });
     els.selAll.addEventListener("change", event => this.selectVisible(event.target.checked));
     els.refreshAll.addEventListener("click", () => this.reload());
@@ -283,6 +299,28 @@ export class Dashboard {
     this.run(button.dataset.bulk, names);
   }
 
+  openDigest() {
+    this.popover.close();
+    return this.digest.open(this.landed);
+  }
+
+  /** Swaps the tile grid for the Tickets view and back. Search and the bulk bar work in both. */
+  toggleTickets(open = !this.board.isOpen) {
+    this.popover.close();
+    this.doc.body.classList.toggle("tickets-mode", open);
+    this.els.ticketsBtn.setAttribute("aria-pressed", String(open));
+    if (open) return this.board.open();
+    this.board.close();
+    this.render();
+  }
+
+  selectFromTicket(names) {
+    this.store.selected.clear();
+    this.store.setSelected(names, true);
+    this.store.setFilter("selected");
+    this.toggleTickets(false);
+  }
+
   selectVisible(selected) {
     this.store.setSelected(this.store.visible().map(status => status.name), selected);
     this.render();
@@ -299,7 +337,7 @@ export class Dashboard {
   }
 
   onKey(event) {
-    if (this.help.isOpen || this.inspector.isOpen || this.pruneDialog.isOpen) return;
+    if (this.help.isOpen || this.inspector.isOpen || this.pruneDialog.isOpen || this.digest.isOpen) return;
     const typing = event.target.matches("input, select, textarea");
     if (event.key === "Escape") return this.onEscape(event, typing);
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -308,6 +346,8 @@ export class Dashboard {
       "/": () => { event.preventDefault(); this.els.q.focus(); },
       a: () => this.selectVisible(true),
       r: () => this.reload(),
+      t: () => this.toggleTickets(),
+      d: () => this.openDigest(),
     };
     shortcuts[event.key]?.();
   }

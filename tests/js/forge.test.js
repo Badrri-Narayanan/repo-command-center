@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { forgeFor, forgeLinks, forgeObjectUrl } from "../../static/js/forge.js";
+import { forgeFor, forgeLinks, forgeObjectUrl } from "../../rcc/ui/static/js/forge.js";
 
 describe("forgeFor", () => {
   it("recognises GitHub, GitLab and Bitbucket hosts", () => {

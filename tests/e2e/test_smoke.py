@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from helpers import Fixture, git  # noqa: E402
+from rcc.commands import Command, CommandRegistry  # noqa: E402
 from rcc.gitcmd import Git  # noqa: E402
 from rcc.openers import Opener, OpenerRegistry  # noqa: E402
 from rcc.operations import Operations  # noqa: E402
@@ -26,7 +27,6 @@ try:
 except ImportError as missing:  # pragma: no cover
     raise unittest.SkipTest("Playwright is not installed") from missing
 
-APP_DIR = Path(__file__).resolve().parents[2]
 TIMEOUT_MS = 10_000
 
 # Surfaces Content-Security-Policy violations as console errors, so the error check below catches them
@@ -36,6 +36,8 @@ document.addEventListener("securitypolicyviolation", e =>
   console.error(`CSP violation: ${e.violatedDirective} blocked ${e.blockedURI || "inline code"}`));
 """
 SKIP_HELP = 'localStorage.setItem("rcc.helpSeen", "true");'
+# One of "your own commands": prints the repo's folder name and fails in beta.
+CHECK = "import os, sys; name = os.path.basename(os.getcwd()); print('checked', name); sys.exit(name == 'beta')"
 
 
 class SmokeTest(unittest.TestCase):
@@ -71,7 +73,8 @@ class SmokeTest(unittest.TestCase):
         self.page.set_default_timeout(TIMEOUT_MS)
         self.page.on("console", lambda msg: msg.type == "error" and self.errors.append(msg.text))
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        self.page.on("dialog", lambda dialog: dialog.accept())
+        self.dialogs = []
+        self.page.on("dialog", lambda dialog: (self.dialogs.append(dialog.message), dialog.accept()))
 
     def tearDown(self):
         self.assertEqual(self.errors, [], "the page logged errors")
@@ -97,8 +100,9 @@ class SmokeTest(unittest.TestCase):
 
     def start_server(self):
         openers = OpenerRegistry([Opener("tool", "Tool", "T", "editor", ("tool", "{path}"))])
-        operations = Operations(openers=openers, launcher=lambda cmd, cwd: self.launched.append(cmd))
-        app = App(Workspace(self.fx.root, 1, Git()), operations, openers, APP_DIR)
+        commands = CommandRegistry([Command("check", "Check", (sys.executable, "-c", CHECK))])
+        operations = Operations(openers=openers, launcher=lambda cmd, cwd: self.launched.append(cmd), commands=commands)
+        app = App(Workspace(self.fx.root, 1, Git()), operations, openers)
         server, port = make_server(app, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -252,6 +256,76 @@ class SmokeTest(unittest.TestCase):
         self.page.locator('#popover [data-op="open_tool"]').click()
         expect(self.page.locator("#logList li.ok")).to_contain_text("opened in Tool")
         self.assertEqual(self.launched, [["tool", str(self.fx.root / "beta")]])
+
+    def test_runs_your_command_on_a_selection_after_asking(self):
+        self.open()
+        self.page.locator("#selAll").check()
+        self.page.locator('#bulk [data-bulk="more"]').click()
+        self.page.locator('#popover [data-op="cmd_check"]').click()
+
+        expect(self.tile("alpha").locator(".result.ok")).to_contain_text("Check: exit 0 after")
+        expect(self.tile("beta").locator(".result.error")).to_contain_text("Check: failed: exit 1 after")
+        self.assertEqual(self.dialogs, ["Run Check on 2 repo(s)?\n\nalpha\nbeta"])
+        self.page.locator("#log > summary").click()
+        beta_entry = self.page.locator("#logList li.error", has_text="beta")
+        beta_entry.locator("summary").click()
+        expect(beta_entry.locator("pre")).to_have_text("checked beta")
+
+    def test_tickets_view_groups_branches_switches_and_selects(self):
+        alpha, beta = self.fx.root / "alpha", self.fx.root / "beta"
+        git(alpha, "branch", "feat/OFF-12-login")
+        git(beta, "switch", "-q", "-c", "fix/OFF-12-api")
+        git(beta, "branch", "feat/OFF-7")
+        self.open()
+        self.page.keyboard.press("t")
+
+        rows = self.page.locator("table.tickets tbody tr")
+        expect(rows).to_have_count(2)
+        off12 = self.page.locator('tr[data-ticket="OFF-12"]')
+        expect(off12).to_contain_text("2 repo(s)")
+        expect(off12.locator(".trepo", has_text="beta")).to_contain_text("● ⎇ fix/OFF-12-api")
+        expect(off12.locator(".trepo", has_text="beta")).to_contain_text("± uncommitted")
+        expect(off12.locator(".trepo", has_text="alpha")).to_contain_text("not pushed")
+
+        self.page.locator("#q").fill("off-7")
+        expect(rows).to_have_count(1)
+        self.page.locator("#q").fill("")
+
+        off12.locator("[data-tswitch]").click()
+        expect(off12.locator("[data-tswitch]")).to_have_text("All on it")
+        expect(off12.locator(".trepo", has_text="alpha")).to_contain_text("● ⎇ feat/OFF-12-login")
+        self.assertEqual(git(alpha, "branch", "--show-current"), "feat/OFF-12-login")
+
+        off12.locator("[data-tselect]").click()
+        expect(self.page.locator("#tickets")).to_be_hidden()
+        expect(self.page.locator(".tile.selected")).to_have_count(2)
+        expect(self.page.locator('.chip.on[data-filter="selected"]')).to_be_visible()
+
+    def test_standup_digest_shows_my_commits_and_what_a_pull_brought_in(self):
+        alpha = self.fx.root / "alpha"
+        git(alpha, "config", "user.email", "test@example.com")
+        git(alpha, "switch", "-q", "-c", "feat/mine")
+        self.fx.commit(alpha, "my morning work")
+        git(alpha, "switch", "-q", "main")
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        self.open()
+        self.tile("alpha").locator('[data-op="pull"]').click()
+        expect(self.tile("alpha").locator(".result.ok")).to_contain_text("pulled main")
+        self.page.keyboard.press("d")
+
+        dialog = self.page.locator("#digest")
+        expect(dialog).to_be_visible()
+        expect(dialog.locator(".dsection").first).to_contain_text("my morning work")
+        expect(dialog.locator(".dsection").first).to_contain_text("No git user.email set in: beta")
+        pulled = dialog.locator(".dsection").nth(1)
+        expect(pulled).to_contain_text("alpha ⎇ main · 2 commit(s)")
+        expect(pulled.locator(".drow")).to_have_count(2)
+
+        dialog.locator("#digestCopy").click()
+        expect(dialog.locator("#digestCopy")).to_have_text("Copied ✓")
+        text = self.page.evaluate("navigator.clipboard.readText()")
+        self.assertIn("alpha\n- my morning work (feat/mine)", text)
+        self.assertIn("Pulled in:\nalpha (main): 2 commit(s)", text)
 
 
 if __name__ == "__main__":

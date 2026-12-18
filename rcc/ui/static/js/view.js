@@ -113,14 +113,16 @@ export function branchListHTML(branches, current, query = "") {
 }
 
 /** The ⋯ menu. `status` is the repo for a single tile, or null for a bulk selection. */
-export function moreMenuHTML(openers, status) {
+export function moreMenuHTML(openers, status, commands = []) {
   const open = openers.map(o => popItem(`data-op="open_${esc(o.id)}"`, `Open in ${esc(o.label)}`)).join("");
+  const run = commands.map(c => popItem(`data-op="cmd_${esc(c.id)}"`, `Run ${esc(c.label)}`, "your command · asks first")).join("");
   const target = status ? esc(status.default || "main") : "default branch";
   return `<div class="pop-list">
     ${popItem('data-op="update_default"', `Update ${target}`, "stay on current branch")}
     ${popItem('data-op="stash"', "Stash changes", "incl. untracked")}
     ${popItem('data-op="stash_pop"', "Pop latest stash")}
     ${popItem('data-prune="1"', "Prune branches…", "merged or remote deleted · preview first", "danger")}
+    ${run ? `<div class="pop-sep"></div>${run}` : ""}
     <div class="pop-sep"></div>${open}${status ? singleRepoItems(status) : ""}
   </div>`;
 }

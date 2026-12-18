@@ -1,5 +1,6 @@
 import http.client
 import json
+import sys
 import tempfile
 import threading
 import unittest
@@ -7,18 +8,17 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import Fixture, git
+from rcc.commands import Command, CommandRegistry
 from rcc.gitcmd import Git
 from rcc.openers import Opener, OpenerRegistry
 from rcc.operations import Operations
-from rcc.web import App, NoFreePortError, RequestHandler, StaticAssets, make_server
+from rcc.web import App, NoFreePortError, RequestHandler, StaticAssets, make_server, ui_files
 from rcc.workspace import Workspace
-
-APP_DIR = Path(__file__).resolve().parent.parent
 
 
 class TestStaticAssets(unittest.TestCase):
     def setUp(self):
-        self.assets = StaticAssets(APP_DIR / "static")
+        self.assets = StaticAssets(ui_files().joinpath("static"))
 
     def test_serves_js_and_css_in_subfolders(self):
         body, ctype = self.assets.find("/static/js/main.js")
@@ -31,6 +31,20 @@ class TestStaticAssets(unittest.TestCase):
                      "/static/js", "/server.py", "/static/%2e%2e/server.py", "/static/../../etc/passwd"):
             with self.subTest(path=path):
                 self.assertIsNone(self.assets.find(path))
+
+
+    def test_lists_only_scripts_and_styles_once_at_startup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "js" / "deep").mkdir(parents=True)
+            for name in ("js/a.js", "js/deep/b.js", "site.css", "notes.txt", "js/a.js.map"):
+                (root / name).write_text("x")
+            assets = StaticAssets(root)
+            self.assertEqual(sorted(assets.files), ["/static/js/a.js", "/static/js/deep/b.js", "/static/site.css"])
+            (root / "late.js").write_text("added after startup")
+            self.assertIsNone(assets.find("/static/late.js"))
+            (root / "js" / "a.js").write_text("edited")
+            self.assertEqual(assets.find("/static/js/a.js")[0], b"edited")
 
 
 class TestInvoke(unittest.TestCase):
@@ -66,9 +80,11 @@ class TestHttpApi(unittest.TestCase):
         cls.fx.remote_repo("svc")
         cls.launched = []
         openers = OpenerRegistry([Opener("tool", "Tool", "T", "editor", ("tool", "{path}"))])
-        ops = Operations(openers=openers, launcher=lambda cmd, cwd: cls.launched.append(cmd))
+        hello = (sys.executable, "-c", "import os; print('hello from', os.getcwd())")
+        commands = CommandRegistry([Command("hello", "Say hello", hello)])
+        ops = Operations(openers=openers, launcher=lambda cmd, cwd: cls.launched.append(cmd), commands=commands)
         cls.workspace = Workspace(cls.fx.root, 1, Git())
-        cls.app = App(cls.workspace, ops, openers, APP_DIR, token="test-token")
+        cls.app = App(cls.workspace, ops, openers, token="test-token")
         cls.server, cls.port = make_server(cls.app, 0)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
@@ -143,6 +159,16 @@ class TestHttpApi(unittest.TestCase):
         status, data = self.call("GET", "/api/repos")
         self.assertEqual((status, data["repos"], data["depth"]), (200, ["svc"], 1))
         self.assertEqual(data["openers"], [{"id": "tool", "label": "Tool", "short": "T", "kind": "editor"}])
+        self.assertEqual(data["commands"], [{"id": "hello", "label": "Say hello"}])
+        self.assertEqual(data["tickets"], {"pattern": r"[A-Z][A-Z0-9]+-\d+", "url": None})
+
+    def test_runs_a_configured_command_by_id_only(self):
+        status, data = self.call("POST", "/api/op", {"op": "cmd_hello", "repo": "svc", "cmd": ["false"]})
+        self.assertEqual((status, data["result"]), (200, "ok"))
+        self.assertIn("hello from", data["output"])
+        self.assertEqual(data["status"]["name"], "svc")
+        status, data = self.call("POST", "/api/op", {"op": "cmd_other", "repo": "svc"})
+        self.assertEqual((status, data["error"]), (400, "unknown op: cmd_other"))
 
     def test_status_and_branches(self):
         status, data = self.call("GET", "/api/status?repo=svc")
@@ -183,6 +209,20 @@ class TestHttpApi(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/file?repo=svc&path=../../etc/passwd")[0], 404)
         self.assertEqual(self.call("GET", "/api/diff?repo=svc&path=README.md")[0], 404)
         self.assertEqual(self.call("GET", "/api/log?repo=../x")[0], 404)
+        self.assertEqual(self.call("GET", "/api/log?repo=svc&range=between&between=HEAD..HEAD")[0], 400)
+        self.assertEqual(self.call("GET", "/api/digest?repo=svc&since=yesterday")[0], 400)
+
+    def test_digest_and_log_between(self):
+        path = self.fx.root / "svc"
+        head = git(path, "rev-parse", "HEAD")
+        status, data = self.call("GET", "/api/log?repo=svc&range=between&between=" + f"{head}..{head}")
+        self.assertEqual((status, data["commits"]), (200, []))
+        git(path, "config", "user.email", "test@example.com")
+        try:
+            status, data = self.call("GET", "/api/digest?repo=svc&since=2000-01-01")
+            self.assertEqual((status, data["me"], data["commits"][-1]["subject"]), (200, "test@example.com", "initial"))
+        finally:
+            git(path, "config", "--unset", "user.email")
 
     def test_unknown_routes_and_repos(self):
         self.assertEqual(self.call("GET", "/api/nope")[0], 404)

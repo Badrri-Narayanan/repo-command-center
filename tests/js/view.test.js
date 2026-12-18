@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import * as view from "../../static/js/view.js";
+import * as view from "../../rcc/ui/static/js/view.js";
 import { makeStore, repo } from "./fakes.js";
 
 const EDITORS = [{ id: "vscode", label: "VS Code", short: "VS", kind: "editor" },
@@ -148,6 +148,15 @@ describe("page fragments", () => {
     assert.match(bulk, /data-prune="1"><span>Prune branches…/);
     assert.doesNotMatch(bulk, /prune_merged/);
     assert.doesNotMatch(view.moreMenuHTML([], repo("x", { web: null })), /data-url/);
+    assert.doesNotMatch(bulk, /data-op="cmd_/);
+  });
+
+  it("lists your commands in the ⋯ menu, escaped", () => {
+    const commands = [{ id: "test", label: "Gradle test" }, { id: "x", label: "<b>bold</b>" }];
+    for (const menu of [view.moreMenuHTML([], repo("svc"), commands), view.moreMenuHTML([], null, commands)]) {
+      assert.match(menu, /data-op="cmd_test"><span>Run Gradle test<\/span><small>your command · asks first/);
+      assert.match(menu, /Run &lt;b&gt;bold&lt;\/b&gt;/);
+    }
   });
 
   it("renders the checkout form and folder picker", () => {

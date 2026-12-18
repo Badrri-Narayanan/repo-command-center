@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { attentionScore, FILTERS, isDirty, isLoaded, isOffDefault, RepoStore } from "../../static/js/model.js";
-import { Prefs } from "../../static/js/util.js";
+import { attentionScore, FILTERS, isDirty, isLoaded, isOffDefault, RepoStore } from "../../rcc/ui/static/js/model.js";
+import { Prefs } from "../../rcc/ui/static/js/util.js";
 import { makePrefs, makeStore, NOW_MS, NOW_S, repo } from "./fakes.js";
 
 const names = list => list.map(s => s.name);
@@ -237,6 +237,22 @@ describe("RepoStore", () => {
     assert.equal(store.opLabel("open_vscode"), "Open in VS Code");
     assert.equal(store.opLabel("open_zed"), "Open in zed");
     assert.equal(store.opLabel("custom"), "custom");
+  });
+
+  it("labels your commands and records their results on the tile", () => {
+    const store = makeStore([], { commands: [{ id: "test", label: "Gradle test" }] });
+    assert.equal(store.opLabel("cmd_test"), "Gradle test");
+    assert.equal(store.opLabel("cmd_gone"), "gone");
+    store.recordResult("a", "cmd_test", "error", "failed: exit 1 after 2s");
+    assert.equal(store.results.get("a").message, "failed: exit 1 after 2s");
+    assert.deepEqual(makeStore().commands, []);
+  });
+
+  it("keeps the ticket settings from the overview, with defaults", () => {
+    const store = makeStore();
+    assert.deepEqual(store.tickets, { pattern: null, url: null });
+    store.applyOverview({ root: "/code", home: "", depth: 1, repos: [], openers: [], tickets: { pattern: "X-\\d+", url: "https://x/{key}" } });
+    assert.deepEqual(store.tickets, { pattern: "X-\\d+", url: "https://x/{key}" });
   });
 
   it("records results except for open actions", () => {

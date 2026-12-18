@@ -1,6 +1,7 @@
 const DAY_SECONDS = 86400;
 const RECENT_ROOTS_LIMIT = 8;
 const OPEN_PREFIX = "open_";
+export const COMMAND_PREFIX = "cmd_";
 const PINS_KEY = "rcc.pinsByRoot";
 const LEGACY_PINS_KEY = "rcc.pins";
 
@@ -61,6 +62,8 @@ export class RepoStore {
     this.depth = 1;
     this.names = [];
     this.openers = [];
+    this.commands = [];
+    this.tickets = { pattern: null, url: null };
     this.query = "";
     this.loadedAt = 0;
     this.sort = SORTS[prefs.get("rcc.sort")] ? prefs.get("rcc.sort") : "attention";
@@ -77,8 +80,8 @@ export class RepoStore {
     this.pins = new Set(); // per root folder: loaded by applyOverview once the root is known
   }
 
-  applyOverview({ root, home, depth, repos, openers }) {
-    Object.assign(this, { root, home, depth, openers, names: repos });
+  applyOverview({ root, home, depth, repos, openers, commands = [], tickets = { pattern: null, url: null } }) {
+    Object.assign(this, { root, home, depth, openers, commands, tickets, names: repos });
     for (const name of repos) {
       if (!this.repos.has(name)) this.repos.set(name, { name, loading: true });
     }
@@ -179,6 +182,9 @@ export class RepoStore {
 
   opLabel(op) {
     if (OP_LABELS[op]) return OP_LABELS[op];
+    if (op.startsWith(COMMAND_PREFIX)) {
+      return this.commands.find(c => COMMAND_PREFIX + c.id === op)?.label || op.slice(COMMAND_PREFIX.length);
+    }
     if (!op.startsWith(OPEN_PREFIX)) return op;
     const opener = this.openers.find(o => OPEN_PREFIX + o.id === op);
     return `Open in ${opener?.label || op.slice(OPEN_PREFIX.length)}`;

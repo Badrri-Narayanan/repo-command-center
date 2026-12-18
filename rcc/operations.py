@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from .commands import Command, CommandRegistry, CommandRunner
 from .explorer import Explorer, check_rev
 from .gitcmd import GitResult
 from .openers import Opener, OpenerRegistry
@@ -16,6 +17,7 @@ from .repository import GONE, LOCAL_PREFIX, REMOTE, REMOTE_PREFIX, Repository, R
 
 OK, SKIPPED, ERROR = "ok", "skipped", "error"
 OPEN_PREFIX = "open_"
+COMMAND_PREFIX = "cmd_"
 
 Action = Callable[[Repository, dict], "OpResult"]
 
@@ -68,9 +70,12 @@ def _timestamp() -> str:
 class Operations:
     def __init__(self, policy: Optional[SwitchPolicy] = None, openers: Optional[OpenerRegistry] = None,
                  launcher: Callable[[List[str], Path], None] = launch_detached,
-                 clock: Callable[[], str] = _timestamp):
+                 clock: Callable[[], str] = _timestamp, commands: Optional[CommandRegistry] = None,
+                 command_runner: Optional[CommandRunner] = None):
         self.policy = policy or SwitchPolicy()
         self.openers = openers or OpenerRegistry()
+        self.commands = commands or CommandRegistry()
+        self._command_runner = command_runner or CommandRunner()
         self._launch = launcher
         self._clock = clock
         self._actions: Dict[str, Action] = {
@@ -81,7 +86,8 @@ class Operations:
         }
 
     def names(self) -> List[str]:
-        return [*self._actions, *(OPEN_PREFIX + o.id for o in self.openers)]
+        return [*self._actions, *(OPEN_PREFIX + o.id for o in self.openers),
+                *(COMMAND_PREFIX + c.id for c in self.commands)]
 
     def lookup(self, name) -> Action:
         if name in self._actions:
@@ -89,11 +95,19 @@ class Operations:
         opener = self._opener_for(name)
         if opener:
             return lambda repo, _body: self.open(repo, opener)
+        command = self._command_for(name)
+        if command:
+            return lambda repo, _body: self.run_command(repo, command)
         raise ValueError(f"unknown op: {name}")
 
     def _opener_for(self, name) -> Optional[Opener]:
         if isinstance(name, str) and name.startswith(OPEN_PREFIX):
             return self.openers.get(name[len(OPEN_PREFIX):])
+        return None
+
+    def _command_for(self, name) -> Optional[Command]:
+        if isinstance(name, str) and name.startswith(COMMAND_PREFIX):
+            return self.commands.get(name[len(COMMAND_PREFIX):])
         return None
 
     def fetch(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
@@ -106,9 +120,13 @@ class Operations:
             return OpResult.skipped(blocker)
         before = repo.run("rev-parse", "HEAD").out
         result = repo.run("pull", "--ff-only")
-        if result.ok and repo.run("rev-parse", "HEAD").out == before:  # git's wording is localized; HEAD is not
+        after = repo.run("rev-parse", "HEAD").out if result.ok else before
+        if result.ok and after == before:  # git's wording is localized; HEAD is not
             return OpResult.ok("already up to date", result.out)
-        return OpResult.from_git(result, f"pulled {status.branch}")
+        pulled = OpResult.from_git(result, f"pulled {status.branch}")
+        if pulled.succeeded:
+            pulled.data = {"landed": {"between": f"{before}..{after}", "branch": status.branch}}
+        return pulled
 
     @staticmethod
     def _pull_blocker(status: RepoStatus) -> Optional[str]:
@@ -162,7 +180,7 @@ class Operations:
             return blocked
         where = "detached HEAD" if status.detached else status.branch
         reason = blocked.message[len("skipped: "):] if blocked.message.startswith("skipped: ") else blocked.message
-        return OpResult(updated.result, f"{updated.message}; stayed on {where} ({reason})", updated.output)
+        return OpResult(updated.result, f"{updated.message}; stayed on {where} ({reason})", updated.output, updated.data)
 
     def update_default(self, repo: Repository, body: Optional[dict] = None) -> OpResult:
         """Bring the default branch up to date without leaving the current branch."""
@@ -187,13 +205,17 @@ class Operations:
             return OpResult.ok(f"{branch} already up to date")
         if not repo.run("merge-base", "--is-ancestor", local, remote).ok:
             return OpResult.error(f"{branch} has diverged from {REMOTE}/{branch}")
-        return OpResult.from_git(repo.fast_forward_branch(branch), f"{branch} updated: {behind} new commit(s)")
+        before, after = (repo.run("rev-parse", ref).out for ref in (local, remote))
+        updated = OpResult.from_git(repo.fast_forward_branch(branch), f"{branch} updated: {behind} new commit(s)")
+        if updated.succeeded:
+            updated.data = {"landed": {"between": f"{before}..{after}", "branch": branch}}
+        return updated
 
     @staticmethod
     def _combine(steps: List[OpResult]) -> OpResult:
-        """The last step's result and message, with every step's output."""
+        """The last step's result, message and data, with every step's output."""
         output = "\n".join(s.output for s in steps if s.output)
-        return OpResult(steps[-1].result, steps[-1].message, output)
+        return OpResult(steps[-1].result, steps[-1].message, output, steps[-1].data)
 
     def stash(self, repo: Repository, _body: Optional[dict] = None) -> OpResult:
         if not repo.status().has_changes:
@@ -270,3 +292,12 @@ class Operations:
     def open(self, repo: Repository, opener: Opener) -> OpResult:
         self._launch(opener.command_for(repo.path), repo.path)
         return OpResult.ok(f"opened in {opener.label}")
+
+    def run_command(self, repo: Repository, command: Command) -> OpResult:
+        done = self._command_runner.run(command, repo.path)
+        took = f"{done.seconds:.0f}s"
+        if done.timed_out:
+            return OpResult.error(f"timed out after {command.timeout}s", done.output)
+        if done.ok:
+            return OpResult.ok(f"exit 0 after {took}", done.output)
+        return OpResult.error(f"failed: exit {done.code} after {took}", done.output)

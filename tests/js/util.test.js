@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { esc, homeRelative, hostOf, Prefs, runPool, timeAgo } from "../../static/js/util.js";
+import { esc, homeRelative, hostOf, Prefs, runPool, timeAgo } from "../../rcc/ui/static/js/util.js";
 import { MemoryStorage, NOW_MS, NOW_S } from "./fakes.js";
 
 describe("esc", () => {

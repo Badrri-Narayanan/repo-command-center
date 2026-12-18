@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import GitTestCase, git
-from rcc import cli
+from rcc import __version__, cli
+from rcc.commands import Command, CommandRegistry
 from rcc.web import NoFreePortError
 
 
@@ -19,6 +20,12 @@ class TestParseArgs(unittest.TestCase):
     def test_rejects_depth_out_of_range(self):
         with redirect_stdout(io.StringIO()), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             cli.parse_args(["--depth", "9"])
+
+    def test_version(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit) as stopped:
+            cli.parse_args(["--version"])
+        self.assertEqual((stopped.exception.code, out.getvalue().strip()), (0, f"rcc {__version__}"))
 
     def test_no_command_means_serve(self):
         args = cli.parse_args(["~/code", "--port", "9000"])
@@ -85,6 +92,12 @@ class TestMain(unittest.TestCase):
             self.run_main([str(self.folder)])
         with self.assertRaises(SystemExit):
             self.run_main([str(self.folder)], factory=mock.Mock(side_effect=NoFreePortError))
+
+    def test_banner_lists_your_commands(self):
+        app = cli.build_app(self.folder, 1)
+        self.assertNotIn("your commands", cli.banner(app, "http://x/"))
+        app.operations.commands = CommandRegistry([Command("t", "Tests", ("make",)), Command("l", "Lint", ("make",))])
+        self.assertIn("your commands: Tests, Lint", cli.banner(app, "http://x/"))
 
     def test_app_excludes_its_own_folder(self):
         app = cli.build_app(self.folder, 1)

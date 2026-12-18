@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { concurrencyFor, confirmMessage, OperationRunner, summarize } from "../../static/js/runner.js";
+import { concurrencyFor, confirmMessage, OperationRunner, summarize } from "../../rcc/ui/static/js/runner.js";
 import { makeStore, NOW_MS, repo } from "./fakes.js";
 
 class FakeApi {
@@ -43,6 +43,7 @@ function hookRecorder(overrides = {}) {
 describe("helpers", () => {
   it("limit open_* concurrency and summarize tallies", () => {
     assert.equal(concurrencyFor("open_vscode"), 2);
+    assert.equal(concurrencyFor("cmd_test"), 2);
     assert.equal(concurrencyFor("pull"), 6);
     assert.equal(summarize("Pull", { ok: 3, skipped: 1, error: 0 }), "Pull: 3 ok · 1 skipped · 0 failed");
   });
@@ -134,6 +135,17 @@ describe("OperationRunner", () => {
     assert.equal(result, null);
     assert.deepEqual(api.calls, []);
     assert.deepEqual(events.logged, []);
+  });
+
+  it("always asks before running your commands, even on one repo", async () => {
+    store.commands = [{ id: "test", label: "Gradle test" }];
+    const { events, hooks } = hookRecorder();
+    await new OperationRunner(api, store, hooks).run("cmd_test", ["a"]);
+    assert.deepEqual(events.confirm, ["Run Gradle test on 1 repo(s)?\n\na"]);
+    assert.deepEqual(api.calls.map(c => c.op), ["cmd_test"]);
+    const refused = hookRecorder({ confirm: () => false });
+    assert.equal(await new OperationRunner(api, store, refused.hooks).run("cmd_test", ["b"]), null);
+    assert.equal(api.calls.length, 1);
   });
 
   it("does not ask before safe ops", async () => {

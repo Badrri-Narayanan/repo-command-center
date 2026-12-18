@@ -1,0 +1,91 @@
+name: Release
+
+# Push a tag such as v2.1.0 (it must match rcc.__version__) to publish rcc.pyz on a GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: All checks
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build rcc.pyz
+    needs: checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Check the tag matches rcc.__version__
+        run: |
+          version=$(python -c "import rcc; print(rcc.__version__)")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match rcc.__version__ ($version)"
+            exit 1
+          fi
+
+      - name: Build
+        run: python scripts/build_pyz.py --output dist/rcc.pyz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rcc-pyz
+          path: dist/rcc.pyz
+          if-no-files-found: error
+
+  verify:
+    name: Run it on Python ${{ matrix.python }}, ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        python: ["3.9", "3.15"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # No checkout: the downloaded file has to work on its own.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: rcc-pyz
+
+      - name: Version
+        run: python rcc.pyz --version
+
+      - name: Status of a throwaway repo
+        run: |
+          mkdir -p work/demo
+          git -C work/demo init -q
+          git -C work/demo -c user.name=ci -c user.email=ci@example.com commit -q --allow-empty -m init
+          python rcc.pyz status work --json | tee status.json
+          grep -q '"name": "demo"' status.json
+
+  release:
+    name: Publish the GitHub Release
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: rcc-pyz
+
+      - name: Create the release with rcc.pyz attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" rcc.pyz --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
