@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { esc, homeRelative, hostOf, Prefs, runPool, timeAgo } from "../../rcc/ui/static/js/util.js";
+import { copyText, esc, homeRelative, hostOf, Prefs, runPool, timeAgo } from "../../rcc/ui/static/js/util.js";
 import { MemoryStorage, NOW_MS, NOW_S } from "./fakes.js";
 
 describe("esc", () => {
@@ -76,5 +76,15 @@ describe("Prefs", () => {
     const prefs = new Prefs(broken);
     assert.equal(prefs.get("x", 7), 7);
     assert.doesNotThrow(() => prefs.set("x", 1));
+  });
+});
+
+describe("copyText", () => {
+  it("reports whether the browser let it copy", async () => {
+    const copied = [];
+    assert.equal(await copyText("abc", { writeText: async text => { copied.push(text); } }), true);
+    assert.deepEqual(copied, ["abc"]);
+    assert.equal(await copyText("abc", { writeText: async () => { throw new Error("NotAllowedError"); } }), false);
+    assert.equal(await copyText("abc", undefined), false);
   });
 });

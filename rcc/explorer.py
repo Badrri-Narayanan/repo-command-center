@@ -222,14 +222,15 @@ class Explorer:
         return match
 
     def _untracked_as_patch(self, path: str) -> dict:
-        content = self._read_worktree(path)
+        """git's own patch for a new file, so `git apply` takes it: file mode, CRLFs, a missing final newline and
+        unusual names come out exactly as git writes them. `--no-index` exits 1 when the files differ, as they do."""
         file = {"path": path, "status": "A"}
-        if content is None:
+        if self._read_worktree(path) is None:
             return {"files": [{**file, "binary": True}], "patch": "", "truncated": False}
-        lines = content.splitlines()
-        body = "".join(f"+{line}\n" for line in lines)
-        patch = f"diff --git a/{path} b/{path}\nnew file\n--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{len(lines)} @@\n{body}"
-        return {"files": [file], **self._cap(patch)}
+        result = self.repo.run("diff", "--no-index", *DIFF_OPTS, "--", "/dev/null", path, raw=True)
+        if result.code not in (0, 1):
+            raise RuntimeError(result.err)
+        return {"files": [file], **self._cap(result.out)}
 
     def file(self, path: str, rev: str = "") -> dict:
         """Full read-only contents of a file, from a commit or (rev empty) from the working tree."""

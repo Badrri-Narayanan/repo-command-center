@@ -1,5 +1,6 @@
 const HUNK_HEADER = /^@@+ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@+ ?(.*)$/;
 const LINE_KINDS = { "+": "add", "-": "del", " ": "ctx", "\\": "note" };
+const C_ESCAPES = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
 
 /** Splits unified-diff text (git diff / show / stash show -p) into files, hunks and numbered lines. */
 export function parsePatch(text) {
@@ -27,18 +28,47 @@ export function parsePatch(text) {
 }
 
 function newFile(line) {
-  const bAt = line.lastIndexOf(" b/");
-  const path = bAt >= 0 ? line.slice(bAt + 3) : line.replace(/^diff --cc /, "");
+  const quotedAt = line.lastIndexOf(' "b/');
+  const plainAt = line.lastIndexOf(" b/");
+  let path = line.replace(/^diff --cc /, "");
+  if (line.endsWith('"') && quotedAt >= 0) path = unquote(line.slice(quotedAt + 1)).slice(2);
+  else if (plainAt >= 0) path = line.slice(plainAt + 3);
   return { path, oldPath: null, status: "M", binary: false, hunks: [], add: 0, del: 0 };
+}
+
+/**
+ * A file name as git writes it in a patch header: C-quoted with octal UTF-8 bytes when it has unusual characters
+ * ("caf\303\251.txt"), and followed by a tab on ---/+++ lines when it contains a space.
+ */
+export function patchName(text) {
+  const name = text.endsWith("\t") ? text.slice(0, -1) : text;
+  return name.startsWith('"') && name.endsWith('"') && name.length > 1 ? unquote(name) : name;
+}
+
+function unquote(quoted) {
+  const bytes = [];
+  const body = quoted.slice(1, -1);
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] !== "\\") {
+      bytes.push(...new TextEncoder().encode(body[i]));
+    } else if (/[0-7]{3}/.test(body.slice(i + 1, i + 4))) {
+      bytes.push(parseInt(body.slice(i + 1, i + 4), 8));
+      i += 3;
+    } else {
+      i += 1;
+      bytes.push(C_ESCAPES[body[i]] ?? body.charCodeAt(i));
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
 }
 
 function readFileHeader(file, line) {
   if (line.startsWith("new file")) file.status = "A";
   else if (line.startsWith("deleted file")) file.status = "D";
-  else if (line.startsWith("rename from ")) Object.assign(file, { status: "R", oldPath: line.slice(12) });
-  else if (line.startsWith("rename to ")) file.path = line.slice(10);
+  else if (line.startsWith("rename from ")) Object.assign(file, { status: "R", oldPath: patchName(line.slice(12)) });
+  else if (line.startsWith("rename to ")) file.path = patchName(line.slice(10));
   else if (line.startsWith("Binary files") || line.startsWith("GIT binary patch")) file.binary = true;
-  else if (line.startsWith("+++ b/")) file.path = line.slice(6);
+  else if (line.startsWith("+++ ") && patchName(line.slice(4)).startsWith("b/")) file.path = patchName(line.slice(4)).slice(2);
 }
 
 function newHunk(line) {

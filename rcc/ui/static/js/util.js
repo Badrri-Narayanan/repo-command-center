@@ -19,6 +19,18 @@ export async function runPool(items, limit, worker) {
   await Promise.all(lanes);
 }
 
+export const COPY_BLOCKED = "The browser blocked the clipboard";
+
+/** Copies text; resolves to false instead of failing when the browser refuses clipboard access. */
+export async function copyText(text, clipboard = globalThis.navigator?.clipboard) {
+  try {
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function hostOf(url) {
   try {
     return new URL(url).host;

@@ -1,5 +1,8 @@
+import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from helpers import GitTestCase, git
@@ -177,6 +180,31 @@ class TestChanges(ExplorerCase):
         untracked = self.ex.diff("notes/ spaced name.txt")
         self.assertIn("+  indented", untracked["patch"])
         self.assertEqual(untracked["files"], [{"path": "notes/ spaced name.txt", "status": "A"}])
+
+    def test_untracked_patches_apply_and_recreate_the_file_exactly(self):
+        files = {"plain.txt": b"one\ntwo\n", "no-newline.txt": b"last line", "crlf.txt": b"a\r\nb\r\n",
+                 "empty.txt": b"", "sub dir/sp ace.txt": b"x\n", "caf\u00e9.txt": b"accent\n", "run.sh": b"#!/bin/sh\n"}
+        for name, data in files.items():
+            (self.path / name).parent.mkdir(exist_ok=True)
+            (self.path / name).write_bytes(data)
+        (self.path / "run.sh").chmod(0o755)
+        for name, data in files.items():
+            with self.subTest(file=name), tempfile.TemporaryDirectory() as folder:
+                target = Path(folder)
+                git(target, "init", "-q")
+                patch = self.ex.diff(name)["patch"]
+                subprocess.run(["git", "-C", str(target), "apply", "-"], input=patch.encode(), check=True, capture_output=True)
+                self.assertEqual((target / name).read_bytes(), data)
+        if os.name != "nt":  # Windows has no executable bit; git there records new files as 100644
+            self.assertIn("new file mode 100755", self.ex.diff("run.sh")["patch"])
+
+    def test_untracked_patch_failure_raises(self):
+        (self.path / "new.txt").write_text("x\n")
+        failed = GitResult(128, "", "fatal: broken")
+        with mock.patch.object(self.repo, "run", side_effect=[self.repo.run("status", "--porcelain=v1", "-z",
+                                                                             "--untracked-files=all", raw=True), failed]):
+            with self.assertRaises(RuntimeError):
+                self.ex.diff("new.txt")
 
     def test_binary_untracked_file(self):
         (self.path / "blob.bin").write_bytes(b"\x00\x01\x02")

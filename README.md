@@ -439,7 +439,7 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `api.js` | `ApiClient`: token-authenticated calls to the server | ✓ |
 | `view.js` | Pure functions that build HTML (tiles, badges, menus, log entries) | ✓ |
 | `forge.js` | GitHub / GitLab / Bitbucket links | ✓ |
-| `diff.js` | Unified-diff parser, porcelain grouping | ✓ |
+| `diff.js` | Unified-diff parser (incl. git's quoted file names), porcelain grouping | ✓ |
 | `inspector-view.js` | Pure HTML for the inspector (lists, commit detail, diffs, file view) | ✓ |
 | `live.js` | `LiveTiles`: polls fingerprints and refreshes the tiles whose repo changed on disk | ✓ |
 | `prune-view.js` | Pure HTML for the prune preview, and grouping the ticked branches by repo | ✓ |
@@ -530,6 +530,7 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 | Git status | Porcelain parsing in isolation, then clean, dirty, ahead/behind, detached HEAD, merge conflicts, stashes, empty and broken repos |
 | Operations | Fetch, ff-only pull (incl. diverged → error), switch/checkout (invalid names, remote-only branches, dirty → skipped), morning sync short-circuiting and its update-in-place fallback, default branch fast-forwarded without switching (behind, up to date, diverged, checked out in a worktree), stash round-trip, prune: merged and remote-deleted branches listed, protected branches never listed, only still-prunable names deleted, undo restores the old commits |
 | Tickets | Branches report their SHA, commit time and ahead/behind/gone against their upstream; ticket settings: defaults, custom pattern and link, each bad value ignored on its own |
+| Inspector diffs | Every diff, including untracked files, is a patch `git apply` accepts: applying the copied diff to an empty repo recreates each new file byte for byte (CRLF, no final newline, empty, spaces and accents in names, executable bit) |
 | Discovery | Depth, nested repos, skipped folders, worktrees, app folder excluded, unknown/traversal repo ids |
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
 | Your commands | Config validation (bad ids, commands, labels and timeouts skipped with a warning), real processes: working folder, combined output, no input, missing program, timeout that also stops child processes, output capped to its end, run by id only over the API |

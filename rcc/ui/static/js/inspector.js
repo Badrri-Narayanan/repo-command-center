@@ -1,4 +1,5 @@
 import * as iv from "./inspector-view.js";
+import { COPY_BLOCKED, copyText } from "./util.js";
 import { branchPill } from "./view.js";
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -211,8 +212,7 @@ export class Inspector {
   }
 
   async copy(text, label) {
-    await navigator.clipboard.writeText(text);
-    this.toast(`${label} copied`);
+    this.toast(await copyText(text) ? `${label} copied` : COPY_BLOCKED);
   }
 
   onClick(event) {
