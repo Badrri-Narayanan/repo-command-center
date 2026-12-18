@@ -228,6 +228,23 @@ class TestRepositoryBranches(GitTestCase):
         self.assertEqual(sorted(by_name), ["feature/remote-only", "local-only", "main"])
         self.assertTrue(by_name["main"]["local"])
         self.assertFalse(by_name["feature/remote-only"]["local"])
+        self.assertEqual(by_name["main"]["sha"], git(path, "rev-parse", "--short", "main"))
+        self.assertEqual(by_name["main"]["ts"], int(git(path, "log", "-1", "--format=%ct", "main")))
+        self.assertEqual({k: by_name["main"][k] for k in ("upstream", "ahead", "behind", "gone")},
+                         {"upstream": "origin/main", "ahead": 0, "behind": 0, "gone": False})
+        self.assertEqual(by_name["local-only"]["upstream"], None)
+        self.assertNotIn("ahead", by_name["feature/remote-only"])
+
+    def test_branches_compare_with_their_upstream(self):
+        path = self.fx.remote_repo("svc")
+        self.fx.push_upstream("svc", count=2)
+        git(path, "fetch", "-q")
+        self.fx.commit(path, "mine")
+        self.fx.gone_branch(path, "squashed")
+        by_name = {b["name"]: b for b in self.repository(path).branches()["branches"]}
+        self.assertEqual((by_name["main"]["ahead"], by_name["main"]["behind"]), (1, 2))
+        self.assertTrue(by_name["squashed"]["gone"])
+        self.assertEqual((by_name["squashed"]["ahead"], by_name["squashed"]["behind"]), (0, 0))
 
     def test_listing_branches_outside_a_repo_raises(self):
         not_a_repo = self.fx.root / "plain"

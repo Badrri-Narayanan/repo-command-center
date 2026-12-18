@@ -28,6 +28,19 @@ and act on all of them with one click, with per-repo results, so nothing fails s
 
 ## Quick start
 
+**One file:** download `rcc.pyz` from the
+[latest release](https://github.com/Badrri-Narayanan/repo-command-center/releases/latest). It's the whole app,
+and it needs only Python 3.9+ and git:
+
+```bash
+cd ~/code                                         # any folder that contains git repos
+python3 ~/Downloads/rcc.pyz                       # opens http://127.0.0.1:8765
+```
+
+Every command in this README works the same way with `python3 rcc.pyz` in place of `python3 server.py`.
+
+**From a clone,** to follow changes or work on it:
+
 ```bash
 git clone git@github.com:Badrri-Narayanan/repo-command-center.git ~/tools/repo-command-center
 
@@ -80,6 +93,7 @@ python3 server.py COMMAND [FOLDER] [--depth N] [filters] [--json] [--jobs N]
 | `sync` | Morning sync: fetch → switch to the default branch → `pull --ff-only`. A repo with uncommitted changes stays on its branch and gets its default branch updated in place |
 | `switch-default` | Switch to each repo's default branch |
 | `update-default` | Fetch, then fast-forward each repo's default branch without switching to it |
+| `digest` | Your own commits in every repo since the last workday, for a standup (see [Standup digest](#standup-digest)). `--since YYYY-MM-DD` picks another date |
 
 Filters are the dashboard's chips: `--behind`, `--ahead`, `--dirty`, `--off-default`, `--has-stash`, `--stale`,
 `--errors`, plus `--name GLOB` (repo name) and `--search TEXT` (repo or current branch contains it). Given
@@ -90,6 +104,7 @@ rcc status ~/code --dirty                 # what have I left uncommitted?
 rcc pull ~/code --behind                  # fast-forward only what's stale
 rcc status ~/code --search OFF-1234       # every repo with a branch for this ticket
 rcc fetch ~/code --json | jq '.summary'   # for scripts
+rcc digest ~/code                         # what did I do since Friday / yesterday?
 ```
 
 The safety rules are the dashboard's: pulls are fast-forward only, repos with uncommitted changes are skipped
@@ -170,7 +185,8 @@ edits show up when you come back to the tab after 30+ seconds away, or press `r`
 - **Open in** VS Code, Cursor, IntelliJ, plus your file manager and terminal (only installed tools are shown)
 - **GH / GL / BB:** open the repo on GitHub, GitLab or Bitbucket, with links to PRs/MRs, CI, and *open a PR for this branch*
 - **Log:** open the inspector (history, changes, stashes, tags; see below)
-- **⋯ menu:** update the default branch in place, stash (incl. untracked), pop stash, prune branches, inspector tabs, copy path, refresh
+- **⋯ menu:** update the default branch in place, stash (incl. untracked), pop stash, prune branches, your own
+  commands (see [Your own commands](#your-own-commands)), inspector tabs, copy path, refresh
 
 ### Pruning branches
 
@@ -203,6 +219,52 @@ Badges are shortcuts: `↓` opens incoming commits, `↑` unpushed ones, `±`/`?
 In the inspector, `j`/`k` (or arrows) move through the list and `1`–`4` switch tabs. Apart from stash
 Apply/Drop, nothing in the inspector changes the repo.
 
+### Standup digest
+
+**📝 Standup** (or the `d` key) answers "what did I do, and what changed?" across every repo:
+
+- **Your commits since** the last workday (Friday on a Monday, otherwise yesterday; pick any date). Commits on
+  any local or remote branch whose author email is your `git config user.email` in that repo, merges left
+  out, grouped by repo with a branch each is on. Uses the commit date, so work you rebased or amended counts
+  as when you did that. Repos with nothing, or with no `user.email` set, are listed under the groups.
+- **Pulled in this session**: the commits that Pull, Morning sync or Update default brought into each repo
+  since the page was opened, with their authors. Several pulls of the same branch add up.
+- **Copy as text** puts a plain-text version on the clipboard, ready for a chat or a standup note.
+
+`rcc digest ~/code` prints the first part in the terminal (`--json` for scripts).
+
+### Tickets view
+
+**🎫 Tickets** (or the `t` key) swaps the tiles for a table of every ticket key found in branch names across
+all repos, newest activity first. Each row shows, per repo:
+
+- the branch for that ticket, with **●** when it's checked out (if a repo has several, the checked-out one,
+  else the newest local one; the others are listed on hover)
+- ↑ unpushed and ↓ behind counts, *not pushed*, *remote deleted* or *remote only*
+- *± uncommitted* when the branch is checked out with changes
+- **PR ↗**: the forge's page for opening (or finding) a PR for that branch
+
+And per ticket:
+
+- **Switch N**: switches every repo that isn't on its branch for the ticket yet. Remote-only branches get a
+  local tracking branch; repos with uncommitted changes are skipped, as with any switch.
+- **Select**: back to the tiles with just those repos selected, ready for Pull, Sync or any bulk action.
+- **VS / Cu / IJ…**: open all of the ticket's repos in an editor.
+
+The search box filters tickets by key, repo or branch. Keys are found with `[A-Z][A-Z0-9]+-\d+`
+(`PROJ-123`, `OFF-1234`). Set your own pattern and a link for each key in the
+[config file](#configuration):
+
+```json
+{
+  "ticketPattern": "(?:PAY|OFF)-\\d+",
+  "ticketUrl": "https://example.atlassian.net/browse/{key}"
+}
+```
+
+Keys are shown in upper case, so a pattern such as `[A-Za-z]+-\d+` puts `feat/off-12` and `fix/OFF-12` on
+one ticket. A pattern or URL that isn't valid is ignored with a warning at startup.
+
 ### Group operations
 
 Select repos with checkboxes, **All visible**, or the `a` key, then run:
@@ -214,6 +276,7 @@ Select repos with checkboxes, **All visible**, or the `a` key, then run:
 | **→ Default branch** | Switch every selected repo to its own default branch |
 | **Checkout…** | Switch every selected repo to a named branch (repos without it are skipped) |
 | **Fetch / Update default / Stash / Pop / Prune / Open** | Under the bulk bar and **More ▾** |
+| **Run *your command*** | In **More ▾**: runs one of [your own commands](#your-own-commands) in every selected repo, two at a time |
 
 Up to 6 repos run in parallel, each with its own spinner and result line (ok / skipped with reason /
 failed). A summary toast shows totals, and the **Activity log** keeps the full git output.
@@ -226,7 +289,7 @@ They combine with search (which also matches branch names) and **All visible**:
 - *Update only what's stale:* **Behind** → All visible → Pull
 - *Get everything back on main:* **Off default** → All visible → → Default branch
 - *Find forgotten work:* **Unpushed**, **Uncommitted**, **Has stash**
-- *Work on one ticket across repos:* search `PROJ-123` → select → Open in editor
+- *Work on one ticket across repos:* **🎫 Tickets** → **Switch** to put every repo on its branch → **Select** to pull or sync them
 
 ### Keyboard
 
@@ -236,6 +299,8 @@ They combine with search (which also matches branch names) and **All visible**:
 | `a` | Select all visible tiles |
 | `Esc` | Close popup → leave search → clear selection |
 | `r` | Refresh status (local only, no network) |
+| `t` | Tickets view on / off |
+| `d` | Standup digest |
 | `?` | Open the in-app guide |
 | `j` / `k`, `/`, `1`–`4` | In the inspector: next / previous item, search, switch tab |
 
@@ -266,6 +331,30 @@ Add, relabel or hide tools in `~/.repo-command-center.json`:
 - `"kind": "editor"` (default for new tools) adds a button on every tile; `"kind": "system"` lists it only in the ⋯ menu.
 - `"cmd": null` hides a built-in tool.
 
+### Your own commands
+
+Run your test suite, build or linter in one repo or across a selection, from the same config file:
+
+```json
+{
+  "commands": [
+    { "id": "test", "label": "Gradle test", "cmd": ["./gradlew", "test"], "timeout": 600 },
+    { "id": "lint", "label": "ESLint",      "cmd": ["npx", "eslint", "."] },
+    { "id": "ci",   "label": "make ci",     "cmd": ["make", "-C", "{path}", "ci"] }
+  ]
+}
+```
+
+- They appear as **Run *label*** in each tile's ⋯ menu and in bulk **More ▾**, and always ask before running.
+- `id`: letters, digits, `-` and `_`. `label` defaults to the id. `timeout` is in seconds (default 300, at
+  most 3600); a command that runs longer is stopped, along with anything it started.
+- Each runs in the repo's folder **without a shell** (no pipes, `&&` or `~`; put those in a script and run the
+  script), with no input, two repos at a time. `{path}` is replaced with the repo's folder.
+- The tile shows the exit status (`exit 0 after 12s`, `failed: exit 1 after 40s`, `timed out after 600s`);
+  the **Activity log** has the output (the last 100,000 characters).
+- The page only knows each command's id and label. Commands come only from this file: the browser can ask to
+  run one by id, but can't define or change one. Edit the file and restart the server to pick up changes.
+
 ### Changing the "uncommitted changes" policy
 
 When a switch hits a repo with uncommitted tracked changes, that repo is **skipped** and the reason is
@@ -279,7 +368,7 @@ instead, subclass it (the docstring has a ready-made `AutoStashPolicy`) and pass
 
 ```
 ┌──────────────── browser ────────────────┐        ┌───────────── rcc/ ────────────────┐
-│ static/js (ES modules, no CDN)          │  HTTP  │ ThreadingHTTPServer on 127.0.0.1  │
+│ rcc/ui/static/js (ES modules, no CDN)   │  HTTP  │ ThreadingHTTPServer on 127.0.0.1  │
 │ • one status request per repo (×10)     │ ─────▶ │ • GET  /api/repos, /api/status,   │
 │ • one op request per repo (×6) so each  │ ◀───── │        /api/branches, read-only   │
 │   tile gets its own spinner + result    │  JSON  │        /api/log, authors, commit, │
@@ -304,19 +393,21 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | Python (`rcc/`) | Responsibility |
 |---|---|
 | `gitcmd.py` | `Git` runs git non-interactively → `GitResult` |
-| `explorer.py` | `Explorer`: read-only log, commit, changes, diff, file, stashes, tags (input-validated, size-capped) |
+| `explorer.py` | `Explorer`: read-only log, commit, changes, diff, file, stashes, tags, your commits since a date (input-validated, size-capped) |
 | `repository.py` | `Repository` (one repo's queries), `RepoStatus`, `PorcelainParser`, `Commit`, `web_url()` |
 | `workspace.py` | `Workspace`: the managed folder, repo discovery (depth, skips), changing folder |
 | `operations.py` | `Operations`: fetch, pull, switch, checkout, sync, update default in place, stash, prune, open → `OpResult` |
 | `policy.py` | `SwitchPolicy`: what to do with uncommitted work before switching |
 | `openers.py` | `Platform` (what's installed), `Opener`, `OpenerRegistry` (+ config overrides) |
+| `commands.py` | Your own commands: `Command`, `CommandRegistry` (from the config file), `CommandRunner` (no shell, time limit, capped output) |
+| `tickets.py` | `TicketSettings`: the ticket key pattern and link from the config file, checked at startup |
 | `web.py` | `App` (the API, HTTP-agnostic), `RequestHandler`, `StaticAssets`, `make_server()` |
 | `cli.py` | Argument parsing, wiring, startup banner, headless commands |
 | `bulk.py` | `BulkRunner`: one status or operation per repo on a thread pool, failures isolated per repo |
 | `filters.py` | `RepoFilter`: the dashboard's filter chips, name globs and search, for headless commands |
 | `report.py` | Plain-text tables and summaries for headless output |
 
-| JavaScript (`static/js/`) | Responsibility | Unit tested |
+| JavaScript (`rcc/ui/static/js/`) | Responsibility | Unit tested |
 |---|---|---|
 | `model.js` | `RepoStore` (all UI state), filters, attention score, sorting | ✓ |
 | `runner.js` | `OperationRunner`: loads statuses, runs ops with limited concurrency, tallies | ✓ |
@@ -327,8 +418,11 @@ in fakes (a fake OS, git runner, launcher, `fetch` or storage) instead of patchi
 | `inspector-view.js` | Pure HTML for the inspector (lists, commit detail, diffs, file view) | ✓ |
 | `live.js` | `LiveTiles`: polls fingerprints and refreshes the tiles whose repo changed on disk | ✓ |
 | `prune-view.js` | Pure HTML for the prune preview, and grouping the ticked branches by repo | ✓ |
+| `tickets.js` | Ticket keys from branch names, grouping across repos, which branch to switch to | ✓ |
+| `tickets-view.js` | Pure HTML for the Tickets view | ✓ |
+| `digest.js` | Standup digest: last workday, combining pulls, the dialog's HTML and the copied text | ✓ |
 | `util.js` | Escaping, time-ago, concurrency pool, `Prefs` (localStorage) | ✓ |
-| `dashboard.js`, `inspector.js`, `prune.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
+| `dashboard.js`, `inspector.js`, `prune.js`, `ticket-board.js`, `digest-dialog.js`, `popover.js`, `help.js`, `main.js` | DOM wiring and events | browser-checked |
 
 ## Security
 
@@ -341,6 +435,8 @@ The server executes git commands, so it's locked down:
 - A **Content-Security-Policy** lets the page run only the app's own scripts and styles, so a hostile repo
   or branch name that slipped past escaping still couldn't execute code with the token.
 - The **`Host` header is checked**, which blocks DNS-rebinding attacks.
+- Your own commands are defined only in `~/.repo-command-center.json`. The API runs them by id and never
+  accepts a command line, so a request can't run anything you didn't put in that file.
 - Commands run **without a shell**, with arguments as lists. Branch names are validated with
   `git check-ref-format`, and repo names must match a discovered repo (no path traversal).
 - Inspector endpoints only accept commit hashes (never ref names that could be read as options), diff only
@@ -360,15 +456,17 @@ The server executes git commands, so it's locked down:
 ## Project layout
 
 ```
-server.py              Launcher (python3 server.py ...)
+server.py              Launcher (python3 server.py ..., same as python3 -m rcc ...)
 rcc/                   Python package: the server (see "Code structure")
-index.html             Page markup and the in-app guide
-static/css/app.css     Styles (light + dark theme via prefers-color-scheme)
-static/js/             ES modules: model, runner, api, view, forge, util + DOM wiring
+rcc/ui/index.html      Page markup and the in-app guide
+rcc/ui/static/css/     Styles (light + dark theme via prefers-color-scheme)
+rcc/ui/static/js/      ES modules: model, runner, api, view, forge, util + DOM wiring
+scripts/build_pyz.py   Builds the single-file rcc.pyz
 tests/test_*.py        Python tests (unittest + real temporary git repos)
 tests/js/*.test.js     JavaScript tests (node:test)
 tests/e2e/             Browser smoke test (Playwright, test-only)
-.github/workflows/     CI: lint + type-check, Python on Linux/macOS/Windows × 3.9/3.15, JS on Node 22
+.github/workflows/     CI: lint + type-check, Python on Linux/macOS/Windows × 3.9/3.15, JS on Node 22;
+                       release: on a version tag, every check, then build, run and publish rcc.pyz
 package.json           Only declares ES modules and test scripts. No dependencies
 ruff.toml, mypy.ini    Lint and type-check settings (development only)
 docs/                  README assets
@@ -404,10 +502,14 @@ pip install coverage && coverage run -m unittest discover -s tests && coverage r
 |---|---|
 | Git status | Porcelain parsing in isolation, then clean, dirty, ahead/behind, detached HEAD, merge conflicts, stashes, empty and broken repos |
 | Operations | Fetch, ff-only pull (incl. diverged → error), switch/checkout (invalid names, remote-only branches, dirty → skipped), morning sync short-circuiting and its update-in-place fallback, default branch fast-forwarded without switching (behind, up to date, diverged, checked out in a worktree), stash round-trip, prune: merged and remote-deleted branches listed, protected branches never listed, only still-prunable names deleted, undo restores the old commits |
+| Tickets | Branches report their SHA, commit time and ahead/behind/gone against their upstream; ticket settings: defaults, custom pattern and link, each bad value ignored on its own |
 | Discovery | Depth, nested repos, skipped folders, worktrees, app folder excluded, unknown/traversal repo ids |
 | Tools | Per-platform detection via a fake `Platform` (macOS/Linux/Windows), config add/override/hide, invalid config |
+| Your commands | Config validation (bad ids, commands, labels and timeouts skipped with a warning), real processes: working folder, combined output, no input, missing program, timeout that also stops child processes, output capped to its end, run by id only over the API |
 | HTTP API | Token + Host checks, static whitelist and path traversal, every route, 400/401/403/404/500 |
+| Single file | `rcc.pyz` built from the source holds only the package and the page; run from another folder it prints its version, keeps exit codes, and serves the page, its scripts and the API from inside the file; `python -m rcc` |
 | CLI | Port fallback, `--no-browser`, bad folder, git missing; headless status and operations against real repos, filters, JSON, exit codes |
+| Digest | Your commits since midnight of a date on local and remote branches, not others', not merges or stash entries; dates and commit ranges validated; pull, sync and update default report the commits they brought in; `rcc digest` text, JSON, last workday, unreadable repos |
 
 ### JavaScript
 
@@ -450,3 +552,16 @@ Run both test suites and the checks below before opening a PR. CI runs all of th
 uvx ruff check                      # lint (or: pip install ruff && ruff check)
 uvx mypy                            # type-check rcc/ (or: pip install mypy && mypy)
 ```
+
+### Releasing
+
+1. Set the new version in `rcc/__init__.py` (`__version__`) and merge it.
+2. Tag that commit and push the tag:
+
+   ```bash
+   git tag v2.1.0 && git push origin v2.1.0
+   ```
+
+The **Release** workflow runs every CI check, refuses a tag that doesn't match `__version__`, builds `rcc.pyz`,
+runs the built file on Linux, macOS and Windows with Python 3.9 and 3.15, then publishes a GitHub Release
+with `rcc.pyz` attached and generated notes. To build it locally: `python3 scripts/build_pyz.py` (→ `dist/rcc.pyz`).

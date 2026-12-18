@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ApiClient, ApiError } from "../../static/js/api.js";
+import { ApiClient, ApiError } from "../../rcc/ui/static/js/api.js";
 
 function fakeFetch(responses) {
   const calls = [];

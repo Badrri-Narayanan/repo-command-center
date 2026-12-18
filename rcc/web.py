@@ -4,15 +4,21 @@ from __future__ import annotations
 import json
 import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
 from pathlib import Path
-from typing import Callable, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, Iterator, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from . import __version__
 from .explorer import Explorer
 from .openers import OpenerRegistry
 from .operations import Operations
 from .repository import Repository
+from .tickets import TicketSettings
 from .workspace import Workspace
+
+if TYPE_CHECKING:  # only for mypy: at run time this name moved between Python versions
+    from importlib.abc import Traversable
 
 JSON_TYPE = "application/json"
 HTML_TYPE = "text/html; charset=utf-8"
@@ -32,26 +38,34 @@ class NoFreePortError(RuntimeError):
     pass
 
 
+def ui_files() -> Traversable:
+    """The page and its assets, inside the rcc package: a folder in a checkout, or entries in rcc.pyz."""
+    return resources.files("rcc").joinpath("ui")
+
+
 class StaticAssets:
-    """Serves .js/.css files under one folder. Anything resolving outside it is refused."""
+    """Serves the .js/.css files listed once at startup. A URL is only looked up in that list, never turned
+    into a path, so nothing outside the folder can be reached. File contents are read on each request."""
 
     CONTENT_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 
-    def __init__(self, folder: Path, url_prefix: str = "/static/"):
-        self.folder = folder.resolve()
+    def __init__(self, folder: Traversable, url_prefix: str = "/static/"):
         self.url_prefix = url_prefix
+        self.files: Dict[str, Traversable] = dict(self._walk(folder, url_prefix))
+
+    @classmethod
+    def _walk(cls, folder: Traversable, prefix: str) -> Iterator[Tuple[str, Traversable]]:
+        for entry in folder.iterdir():
+            if entry.is_dir():
+                yield from cls._walk(entry, f"{prefix}{entry.name}/")
+            elif Path(entry.name).suffix in cls.CONTENT_TYPES:
+                yield prefix + entry.name, entry
 
     def find(self, url_path: str) -> Optional[Tuple[bytes, str]]:
-        if not url_path.startswith(self.url_prefix):
+        entry = self.files.get(url_path)
+        if entry is None:
             return None
-        target = (self.folder / url_path[len(self.url_prefix):]).resolve()
-        if not self._servable(target):
-            return None
-        return target.read_bytes(), self.CONTENT_TYPES[target.suffix]
-
-    def _servable(self, target: Path) -> bool:
-        inside = self.folder in target.parents
-        return inside and target.suffix in self.CONTENT_TYPES and target.is_file()
+        return entry.read_bytes(), self.CONTENT_TYPES[Path(entry.name).suffix]
 
 
 class App:
@@ -60,20 +74,25 @@ class App:
     TOKEN_PLACEHOLDER = "__RCC_TOKEN__"
 
     def __init__(self, workspace: Workspace, operations: Operations, openers: OpenerRegistry,
-                 base_dir: Path, token: Optional[str] = None):
+                 ui: Optional[Traversable] = None, token: Optional[str] = None,
+                 tickets: Optional[TicketSettings] = None):
         self.workspace = workspace
         self.operations = operations
         self.openers = openers
         self.token = token or secrets.token_urlsafe(24)
-        self.assets = StaticAssets(base_dir / "static")
-        self._index = base_dir / "index.html"
+        self.tickets = tickets or TicketSettings()
+        ui = ui or ui_files()
+        self.assets = StaticAssets(ui.joinpath("static"))
+        self._index = ui.joinpath("index.html")
 
     def index_html(self) -> bytes:
-        return self._index.read_text(encoding="utf-8").replace(self.TOKEN_PLACEHOLDER, self.token).encode()
+        return self._index.read_bytes().decode("utf-8").replace(self.TOKEN_PLACEHOLDER, self.token).encode()
 
     def overview(self) -> dict:
         return {"root": str(self.workspace.root), "home": str(Path.home()), "depth": self.workspace.depth,
-                "repos": list(self.workspace.discover()), "openers": self.openers.public()}
+                "repos": list(self.workspace.discover()), "openers": self.openers.public(),
+                "commands": self.operations.commands.public(),
+                "tickets": self.tickets.public()}
 
     def status(self, name: str) -> dict:
         return self._status(self.workspace.resolve(name))
@@ -112,7 +131,7 @@ Route = Callable[[], dict]
 class RequestHandler(BaseHTTPRequestHandler):
     """Bound to an App by make_server(). Every /api call needs the token and a local Host header."""
 
-    server_version = "RepoCommandCenter/2.0"
+    server_version = f"RepoCommandCenter/{__version__}"
     app: App
 
     def log_message(self, *_args):
@@ -149,7 +168,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             "/api/branches": lambda: self.app.branches(repo),
             "/api/prunable": lambda: self.app.prunable(repo),
             "/api/log": lambda: explore(repo).log(arg("range", "head"), arg("q"), arg("skip", "0"), arg("limit") or None,
-                                                arg("author")),
+                                                arg("author"), arg("between")),
+            "/api/digest": lambda: explore(repo).digest(arg("since")),
             "/api/authors": lambda: explore(repo).authors(arg("range", "head")),
             "/api/commit": lambda: explore(repo).commit(arg("rev")),
             "/api/changes": lambda: explore(repo).changes(),

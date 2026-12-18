@@ -1,6 +1,7 @@
 """Read-only views of one repository: history, working-tree changes, stashes and tags."""
 from __future__ import annotations
 
+import datetime
 import re
 from typing import Dict, List, Optional, Tuple
 
@@ -10,12 +11,16 @@ from .repository import FIELD_SEP, Repository
 LOG_FORMAT = FIELD_SEP.join(("%H", "%h", "%s", "%an", "%ae", "%ct", "%cr", "%D", "%P"))
 LOG_RANGES = {"head": ("HEAD",), "all": ("--all",), "incoming": ("HEAD..@{u}",), "outgoing": ("@{u}..HEAD",)}
 UPSTREAM_RANGES = ("incoming", "outgoing")
+BETWEEN = "between"  # two commit hashes, e.g. what a pull brought in: before..after
+# Not --all, which would list stash entries as your commits. origin/HEAD is only an alias of a remote branch.
+DIGEST_REFS = ("--branches", "--exclude=refs/remotes/*/HEAD", "--remotes")
 TAG_FORMAT = FIELD_SEP.join(("%(refname:short)", "%(objecttype)", "%(objectname)", "%( *objectname)".replace(" ", ""),
                              "%(creatordate:unix)", "%(creatordate:relative)", "%(contents:subject)"))
 STASH_FORMAT = FIELD_SEP.join(("%gd", "%gs", "%ct", "%cr"))
 DIFF_OPTS = ("--no-color", "--no-ext-diff", "-M")
 
 _HEX_REV = re.compile(r"^[0-9a-fA-F]{4,40}$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _STASH_REF = re.compile(r"^stash@\{(\d+)\}$")
 _SHORTLOG_LINE = re.compile(r"^(\d+)\s+(.*?)\s*<([^>]*)>$")
 _NUL_SNIFF_BYTES = 8000
@@ -31,6 +36,25 @@ def check_rev(rev: str) -> str:
     if rev == "HEAD" or _HEX_REV.match(rev or ""):
         return rev
     raise ValueError(f"invalid commit: {rev!r}")
+
+
+def check_date(value: str) -> str:
+    """A YYYY-MM-DD date, as midnight: given a bare date, git keeps the current time of day."""
+    if not _DATE.match(value or ""):
+        raise ValueError(f"invalid date: {value!r} (use YYYY-MM-DD)")
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"invalid date: {value!r}") from None
+    return f"{value} 00:00"
+
+
+def check_between(value: str) -> str:
+    """`before..after`, both commit hashes."""
+    before, dots, after = (value or "").partition("..")
+    if not dots or not _HEX_REV.match(before) or not _HEX_REV.match(after):
+        raise ValueError(f"invalid range: {value!r} (use <hash>..<hash>)")
+    return f"{before}..{after}"
 
 
 def to_int(value, name: str, low: int, high: int) -> int:
@@ -57,14 +81,15 @@ class Explorer:
     def __init__(self, repo: Repository):
         self.repo = repo
 
-    def log(self, range_name: str = "head", query: str = "", skip=0, limit=None, author: str = "") -> dict:
-        self._check_range(range_name)
+    def log(self, range_name: str = "head", query: str = "", skip=0, limit=None, author: str = "",
+            between: str = "") -> dict:
+        revisions = (check_between(between),) if range_name == BETWEEN else self._range(range_name)
         skip = to_int(skip or 0, "skip", 0, self.MAX_SKIP)
         limit = to_int(limit or self.PAGE_SIZE, "limit", 1, self.MAX_PAGE_SIZE)
         if range_name in UPSTREAM_RANGES and not self.upstream():
             return {"commits": [], "more": False, "upstream": None, "note": "this branch has no upstream"}
         args = ["log", f"--format={LOG_FORMAT}", f"--skip={skip}", f"--max-count={limit + 1}",
-                *self._search_args(query), *self._author_args(author), *LOG_RANGES[range_name], "--"]
+                *self._search_args(query), *self._author_args(author), *revisions, "--"]
         result = self.repo.run(*args)
         if not result.ok:
             return self._empty_log_or_raise(result.err)
@@ -82,9 +107,10 @@ class Explorer:
         return ["-i", "--fixed-strings", f"--grep={query}"]
 
     @staticmethod
-    def _check_range(range_name: str) -> None:
+    def _range(range_name: str) -> Tuple[str, ...]:
         if range_name not in LOG_RANGES:
             raise ValueError(f"unknown range: {range_name!r}")
+        return LOG_RANGES[range_name]
 
     @staticmethod
     def _author_args(email: str) -> List[str]:
@@ -98,12 +124,11 @@ class Explorer:
 
     def authors(self, range_name: str = "head") -> dict:
         """Who committed in this range, most commits first, plus your own git email so the UI can offer "Me"."""
-        self._check_range(range_name)
-        me = self.repo.run("config", "user.email")
-        mine = me.out if me.ok else None
+        revisions = self._range(range_name)
+        mine = self.my_email()
         if range_name in UPSTREAM_RANGES and not self.upstream():
             return {"authors": [], "me": mine}
-        result = self.repo.run("shortlog", "-sne", *LOG_RANGES[range_name], "--")
+        result = self.repo.run("shortlog", "-sne", *revisions, "--")
         authors = []
         for line in result.out.splitlines() if result.ok else []:
             match = _SHORTLOG_LINE.match(line.strip())
@@ -111,6 +136,27 @@ class Explorer:
                 count, name, email = match.groups()
                 authors.append({"name": name, "email": email, "count": int(count)})
         return {"authors": authors[: self.MAX_AUTHORS], "me": mine}
+
+    def my_email(self) -> Optional[str]:
+        me = self.repo.run("config", "user.email")
+        return me.out if me.ok and me.out else None
+
+    def digest(self, since: str) -> dict:
+        """Your own commits on any local or remote branch since a date, newest first, merges left out. Uses the
+        commit date, so work you rebased or amended today counts as today's. `branch` is one branch the commit is on."""
+        since_arg = check_date(since)
+        me = self.my_email()
+        if not me:
+            return {"me": None, "commits": [], "more": False, "note": "no git user.email set for this repo"}
+        result = self.repo.run("log", f"--format={LOG_FORMAT}{FIELD_SEP}%S", f"--max-count={self.MAX_PAGE_SIZE + 1}",
+                               "--no-merges", f"--since={since_arg}", *self._author_args(me), *DIGEST_REFS, "--")
+        if not result.ok:
+            raise RuntimeError(result.err)
+        commits = []
+        for line in result.out.splitlines():
+            fields = split_fields(line, 10)
+            commits.append({**self._parse_log_line(FIELD_SEP.join(fields[:9])), "branch": fields[9]})
+        return {"me": me, "commits": commits[: self.MAX_PAGE_SIZE], "more": len(commits) > self.MAX_PAGE_SIZE}
 
     def _empty_log_or_raise(self, err: str) -> dict:
         if not self.repo.run("rev-parse", "--verify", "--quiet", "HEAD").ok:

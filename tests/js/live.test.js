@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { diffFingerprints, LiveTiles, POLL_MS } from "../../static/js/live.js";
+import { diffFingerprints, LiveTiles, POLL_MS } from "../../rcc/ui/static/js/live.js";
 import { makeStore, repo } from "./fakes.js";
 
 describe("diffFingerprints", () => {

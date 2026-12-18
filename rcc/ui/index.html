@@ -14,7 +14,9 @@
     <h1>⌘ Repo Command Center</h1>
     <button class="rootbtn" id="root" data-pop title="Change folder"></button>
     <span class="spacer"></span>
-    <span class="root"><kbd>/</kbd> search · <kbd>a</kbd> select visible · <kbd>Esc</kbd> clear · <kbd>r</kbd> refresh</span>
+    <span class="root"><kbd>/</kbd> search · <kbd>a</kbd> select visible · <kbd>Esc</kbd> clear · <kbd>r</kbd> refresh · <kbd>t</kbd> tickets · <kbd>d</kbd> standup</span>
+    <button class="btn" id="ticketsBtn" aria-pressed="false" title="Branches grouped by ticket key across all repos (t)">🎫 Tickets</button>
+    <button class="btn" id="digestBtn" title="Your commits since the last workday, and what pulls brought in (d)">📝 Standup</button>
     <button class="btn" id="helpBtn" title="How to use (?)">? Guide</button>
   </div>
   <div class="chips" id="chips"></div>
@@ -41,6 +43,7 @@
 </div>
 
 <main class="grid" id="grid"></main>
+<main class="ticketview" id="tickets" hidden></main>
 <div id="popover" hidden></div>
 <div id="toast" hidden></div>
 
@@ -105,7 +108,7 @@
       <tr><td><b>Branch ▾</b></td><td>Searchable list of local and remote branches, newest first. ● marks the current branch. Picking a remote-only branch creates a local tracking branch.</td></tr>
       <tr><td><b>VS / Cu / IJ</b></td><td>Open in VS Code / Cursor / IntelliJ IDEA. Only editors installed on this machine are shown. Add others (Sublime, PyCharm, Zed…) in <code>~/.repo-command-center.json</code>; see the README.</td></tr>
       <tr><td><b>GH / GL / BB</b></td><td>Open the repo on GitHub / GitLab / Bitbucket (from the <code>origin</code> remote).</td></tr>
-      <tr><td><b>⋯</b></td><td><i>Update main</i> (fast-forward the default branch without leaving yours), Stash (incl. untracked), Pop stash, Prune branches (with a preview), every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status.</td></tr>
+      <tr><td><b>⋯</b></td><td><i>Update main</i> (fast-forward the default branch without leaving yours), Stash (incl. untracked), Pop stash, Prune branches (with a preview), every installed "open in" tool (file manager, terminal…), Copy path, PR/MR and CI links, <i>Open PR for this branch</i>, Refresh status. <i>Run …</i> entries are your own commands (tests, builds) from <code>~/.repo-command-center.json</code>; they ask before running and the output goes to the Activity log.</td></tr>
       <tr><td><b>Log</b></td><td>Opens the read-only <b>inspector</b> for the repo (see below).</td></tr>
       <tr><td><b>☆</b></td><td>Pin a repo so it always sorts to the top (remembered in this browser).</td></tr>
     </table>
@@ -135,13 +138,14 @@
       <tr><td><b>→ Default branch</b></td><td>Switch every selected repo to its own default branch.</td></tr>
       <tr><td><b>Checkout…</b></td><td>Type a branch name (e.g. <code>develop</code> or <code>feat/PROJ-123</code>). Repos that don't have it are skipped.</td></tr>
       <tr><td><b>Fetch</b></td><td>Fetch the selection.</td></tr>
-      <tr><td><b>More ▾</b></td><td>Update default branch (without switching), Stash, Pop, Prune, and open all selected repos in any installed editor, file manager or terminal.</td></tr>
+      <tr><td><b>More ▾</b></td><td>Update default branch (without switching), Stash, Pop, Prune, run your own commands (two repos at a time), and open all selected repos in any installed editor, file manager or terminal.</td></tr>
     </table>
     <h3>Recipes</h3>
     <ul>
       <li><b>Get everything back on main:</b> chip <i>Off default</i> → All visible → → Default branch.</li>
+      <li><b>Prepare a standup:</b> click <b>📝 Standup</b> for your commits in every repo since the last workday and what your pulls brought in, then <i>Copy as text</i>.</li>
       <li><b>Find forgotten work:</b> chips <i>Unpushed</i>, <i>Uncommitted</i>, <i>Has stash</i>.</li>
-      <li><b>Work on one feature across several repos:</b> search the ticket number (e.g. <code>PROJ-123</code>). The search matches branch names too.</li>
+      <li><b>Work on one feature across several repos:</b> click <b>🎫 Tickets</b>. Every ticket key found in branch names (e.g. <code>PROJ-123</code>) gets a row listing its repos, their branch, ↑/↓ counts and a PR link. <b>Switch</b> puts every repo on its branch for that ticket, <b>Select</b> takes you back to the tiles with those repos selected, and the editor buttons open them all. Set your own key pattern and a link to your tracker in <code>~/.repo-command-center.json</code>; see the README.</li>
       <li><b>Open related repos together:</b> search a shared name part (e.g. <code>billing</code>) → select → More ▾ → Open in your editor.</li>
     </ul>
     <div class="tip">Up to 6 repos run at once, each with its own spinner. A summary toast shows ok / skipped / failed counts at the end.</div>
@@ -154,6 +158,8 @@
       <tr><td><kbd>a</kbd></td><td>Select all visible tiles</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Close popup → leave search → clear selection</td></tr>
       <tr><td><kbd>r</kbd></td><td>Refresh status of all repos (local only, no network)</td></tr>
+      <tr><td><kbd>t</kbd></td><td>Tickets view on / off</td></tr>
+      <tr><td><kbd>d</kbd></td><td>Standup digest</td></tr>
       <tr><td><kbd>?</kbd></td><td>Open this guide</td></tr>
       <tr><td><kbd>j</kbd> / <kbd>k</kbd>, <kbd>/</kbd>, <kbd>1</kbd>–<kbd>4</kbd></td><td>In the inspector: next / previous item, search, switch tab</td></tr>
     </table>
@@ -194,6 +200,16 @@
     Untick anything you want to keep. Every deletion can be undone from the activity log.</p>
   <div class="pbody" id="pruneBody"></div>
   <div class="hfoot"><span class="spacer"></span><button class="btn danger" id="pruneGo" disabled>Delete 0 branches</button></div>
+</dialog>
+
+<dialog id="digest" class="prune digest" aria-labelledby="digestTitle">
+  <div class="hhead">
+    <h2 id="digestTitle">Standup digest</h2>
+    <label class="pop-row">Since <input type="date" id="digestSince"></label>
+    <button class="btn" id="digestCopy" title="Copy as plain text for a chat or standup note">Copy as text</button>
+    <button class="btn" data-close>Close <kbd>Esc</kbd></button>
+  </div>
+  <div class="pbody" id="digestBody"></div>
 </dialog>
 
 <details id="log">

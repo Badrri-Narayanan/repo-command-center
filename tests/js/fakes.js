@@ -1,5 +1,5 @@
-import { RepoStore } from "../../static/js/model.js";
-import { Prefs } from "../../static/js/util.js";
+import { RepoStore } from "../../rcc/ui/static/js/model.js";
+import { Prefs } from "../../rcc/ui/static/js/util.js";
 
 export const NOW_MS = Date.UTC(2026, 0, 15, 12, 0, 0);
 export const NOW_S = NOW_MS / 1000;
@@ -33,9 +33,9 @@ export function repo(name, overrides = {}) {
   };
 }
 
-export function makeStore(repos = [], { prefs = makePrefs(), openers = [] } = {}) {
+export function makeStore(repos = [], { prefs = makePrefs(), openers = [], commands } = {}) {
   const store = new RepoStore(prefs, () => NOW_MS);
-  store.applyOverview({ root: "/code", home: "/home/me", depth: 1, repos: repos.map(r => r.name), openers });
+  store.applyOverview({ root: "/code", home: "/home/me", depth: 1, repos: repos.map(r => r.name), openers, commands });
   repos.forEach(r => store.setStatus(r.name, r));
   return store;
 }

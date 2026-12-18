@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { choicesByRepo, deleteLabel, pruneGroupsHTML } from "../../static/js/prune-view.js";
+import { choicesByRepo, deleteLabel, pruneGroupsHTML } from "../../rcc/ui/static/js/prune-view.js";
 import { NOW_MS, NOW_S } from "./fakes.js";
 
 const branch = (name, overrides = {}) => ({ name, sha: "a".repeat(40), reason: "merged", unmerged: 0, rel: "2 days ago", subject: "done", ...overrides });
